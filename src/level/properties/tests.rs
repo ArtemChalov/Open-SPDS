@@ -723,7 +723,7 @@ fn plan_samples_properties_and_group_writes() {
 }
 
 #[test]
-#[ignore = "Снимок AutoCAD с четырьмя осями в SPDS_AXIS_SAMPLE"]
+#[ignore = "DWG с четырьмя осями в SPDS_AXIS_SAMPLE"]
 fn axis_palette_writes_only_the_selected_axes_in_one_undo_group() {
     use ocs_plugin_api::host::document::acadrust::DwgReader;
     let mut h = Host::default();

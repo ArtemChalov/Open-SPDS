@@ -11,7 +11,7 @@ foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_al
 ```
 
 - `native_ribbon` сверяет состав пяти панелей и команды редактора, проверяет построение, перенос, отмену и повтор.
-- `compatibility` создаёт четыре вида осей, сохраняет их в DWG и DXF и повторно открывает файлы.
+- `compatibility` создаёт четыре вида осей, сохраняет чертёж в DWG и повторно открывает файл.
 - `axis` проверяет создание серии, выбор, правку, ручки и вывод осей на печать.
 - `axis_styles` проверяет обе вкладки общего редактора, сохранение черновиков, отмену, выбор стиля и назначение по умолчанию.
 - Сценарии `level_*` проверяют выравнивание, ручки, команду MOVE, стили, масштаб и сохранение отметок на разрезе и плане.
@@ -24,7 +24,7 @@ foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_al
 | --- | --- | --- |
 | `SPDS_AXIS_SAMPLE` | Четыре прямые оси с марками 1, 2, 3 и А | axis |
 | `SPDS_AXIS_STYLES` | Пользовательский стиль и пятая ось | axis_styles |
-| `SPDS_AXIS_RETURNED` | Изменённый в AutoCAD стиль «Фасад» | Тест Rust |
+| `SPDS_AXIS_RETURNED` | DWG с изменённым радиусом марок осей | Тест Rust |
 | `SPDS_PLAN_SIX` | Шесть отметок на плане | level_plan_display |
 | `SPDS_NET_SAMPLE` | 7 отметок на разрезе | level_source, level_display, level_render |
 | `SPDS_POINT_SAMPLE` | 12 отметок, включая две с совпавшими вершинами | level_source, level_render |

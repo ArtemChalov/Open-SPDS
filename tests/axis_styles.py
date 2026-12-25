@@ -186,7 +186,7 @@ def check(proc, tmp):
     assert lines() == old
     h = create("5", 16600, old["300"]["vertices"][0][1], 6000)
     assert axis(h) == "Фасад"
-    reopen("styles-to-autocad.dwg")
+    reopen("styles-roundtrip.dwg")
     assert styles()["nm"]["Text"] == "Фасад"
     field("styles=0")
     field("button=default")

@@ -344,8 +344,8 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "Нужен возвращённый из AutoCAD DWG в SPDS_AXIS_RETURNED"]
-    fn global_radius_takes_precedence_after_autocad_edit() {
+    #[ignore = "Нужен DWG с изменённым стилем осей в SPDS_AXIS_RETURNED"]
+    fn global_radius_takes_precedence_after_style_edit() {
         let doc = sample("SPDS_AXIS_RETURNED");
         let c = Catalog::load(&doc).unwrap();
         assert_eq!(name(c.current()), "Фасад");

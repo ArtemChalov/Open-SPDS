@@ -109,8 +109,8 @@ fn rejects_broken_axes_and_nonfinite_scales() {
     assert_eq!(m.factor(), 2.);
 }
 #[test]
-#[ignore = "Нужен снимок с четырьмя осями из AutoCAD в SPDS_AXIS_SAMPLE"]
-fn autocad_records_match_writer_without_changing_original() {
+#[ignore = "Нужен DWG с четырьмя осями в SPDS_AXIS_SAMPLE"]
+fn dwg_records_match_writer_without_changing_original() {
     use ocs_plugin_api::host::document::acadrust::DwgReader;
     let doc = DwgReader::from_file(std::env::var("SPDS_AXIS_SAMPLE").unwrap())
         .unwrap()

@@ -147,7 +147,7 @@ def check(proc, tmp):
         act("input", kind="enter")
         new, = set(lines())-set(old)
         assert marker(new) == ("4", True)
-        reopen(save("axis-to-autocad.dwg"))
+        reopen(save("axis-roundtrip.dwg"))
         assert marker(new) == ("4", True)
         assert marker("300") == ("Б", False)
         assert all(math.dist(a, b) < 1e-6 for h in old for a, b in zip(lines()[h], old[h]))

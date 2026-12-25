@@ -25,6 +25,12 @@ pub(crate) struct Style {
     active: bool,
 }
 impl Style {
+    pub(crate) fn fixed_scale(&self) -> Option<f64> {
+        (0.01..=100000.).contains(&self.scale).then_some(self.scale)
+    }
+    pub(crate) fn color_index(&self) -> Option<u8> {
+        (1..=255).contains(&self.color).then_some(self.color as u8)
+    }
     pub(crate) fn layer(&self, doc: &Document) -> String {
         if !self.layer.is_empty() && doc.layers.get(&self.layer).is_some() {
             self.layer.clone()
@@ -127,6 +133,25 @@ fn install_line(host: &mut dyn HostApi, t: &LineType) -> Result<()> {
 }
 fn preferred() -> Option<LineType> {
     load::<Option<LineType>>("line.json").unwrap_or(None)
+}
+pub(crate) fn axis_type(host: &mut dyn HostApi) -> Result<String> {
+    let t = preferred().unwrap_or_else(|| LineType {
+        name: "DASHDOT_axis".into(),
+        description: "Штрих-пунктирная ____ _ ____ _ ____ _ ____ _".into(),
+        pattern: vec![20., -1.5, 1., -1.5],
+    });
+    install_line(host, &t)?;
+    if t.name.eq_ignore_ascii_case("ByLayer") {
+        return Ok(t.name);
+    }
+    let name = host
+        .document()
+        .line_types
+        .get(&t.name)
+        .ok_or("Тип линии оси не найден.")?
+        .name
+        .clone();
+    Ok(name)
 }
 pub(crate) fn ensure_axis_line(host: &mut dyn HostApi) {
     if let Some(t) = preferred() {

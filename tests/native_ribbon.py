@@ -60,13 +60,12 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Отметки уровня"], list(spds)
-    assert {i for b in spds["Оси"] for i in entries(b)} == {
-        "SPDS_AXIS", "SPDS_ARC_AXIS", "SPDS_GRID", "SPDS_POLAR_GRID"
-    }
-    assert {i for b in spds["Отметки уровня"] for i in entries(b)} == {
-        "SPDS_LEVEL", "SPDS_LEVEL_PLAN", "SPDS_LEVEL_BASE", "SPDS_LEVEL_ALIGN", "SPDS_LEVEL_STYLE"
-    }
+    assert list(spds) == ["Draw", "Modify", "Оси", "Отметки уровня", "Стили"], list(spds)
+    assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS"]]
+    assert list(map(entries, spds["Отметки уровня"])) == [
+        ["SPDS_LEVEL"], ["SPDS_LEVEL_PLAN"], ["SPDS_LEVEL_BASE"], ["SPDS_LEVEL_ALIGN"]
+    ]
+    assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
 
     # В keytips виден первый уровень выдвижной панели. Вложенные варианты
     # точек и порядка отрисовки проверяем дополнительно.
@@ -119,11 +118,28 @@ def check(proc, tmp):
         if name not in ("LINE", "MOVE"):
             assert press(name)["command"]["name"] == name, name
             command("cancel")
-    assert "Массив координационных осей" in press("SPDS_GRID")["plugin_dialog"]["title"]
+    assert press("SPDS_AXIS")["plugin_dialog"]["values"]["mark"]
+    action("plugin_dialog", "cancel")
+    assert line() == moved
+    command("start", cmd="SPDS_LEVEL_OPEN")
+    for x, y in [(0, 0), (30, 0), (30, 10), (100, 1500), (20, 1500), (20, 1510)]:
+        point(x, y)
+    command("input", kind="enter")
+    for item in spds["Отметки уровня"]:
+        target = item["target"]
+        state = press(target)
+        assert state.get("command") or state.get("plugin_dialog"), (target, str(state)[:300])
+        if state.get("plugin_dialog"):
+            action("plugin_dialog", "cancel")
+        else:
+            command("cancel")
+    dialog = press("SPDS_STYLE")["plugin_dialog"]
+    assert dialog["title"] == "Редактор стилей"
+    tabs = dialog["rows"][0]["controls"][0]["Tabs"]
+    assert tabs["labels"] == ["Стили осей", "Стиль отметок"]
     action("plugin_dialog", "cancel")
     check_tab()
-    assert line() == moved
-    print("11 buttons, LINE, MOVE, UNDO, REDO, SPDS_GRID, active tab OK")
+    print("Native tools, axis, four level commands, shared style editor OK")
 
 
 if __name__ == "__main__":

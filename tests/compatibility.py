@@ -46,10 +46,10 @@ def check(proc, tmp):
         result = json.loads(proc.stdout.readline())
         assert not result["ok"] and name in result["error"], (name, str(result)[:300])
     print("Unpublished commands unavailable OK")
-    command("start", cmd="SPDS_AXIS")
-    command("input", kind="text", text="А")
+    dialog("SPDS_AXIS", "mark=А")
     point(0, 2000)
     point(1000, 2000)
+    command("input", kind="enter")
     scenarios = [
         ("SPDS_ARC_AXIS", [], [(40, 260), (62, 260), (40, 282)]),
         ("SPDS_GRID", ["dx=2*30", "dy=30"], [(100, 256)]),
@@ -65,7 +65,7 @@ def check(proc, tmp):
         assert len(refs) == 3, refs
         for cmd, _, _ in scenarios:
             assert any(r["block"].startswith(cmd + "_") for r in refs), cmd
-        assert send("query", type="CIRCLE")["entities"]
+        assert len(send("query", type="LWPOLYLINE")["entities"]) == 1
         print("Single, arc, rectangular and polar axes OK")
 
     verify()

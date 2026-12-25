@@ -7,6 +7,7 @@ mod graphics;
 mod grips;
 mod level;
 mod ribbon;
+mod styles;
 mod tools;
 
 use ocs_plugin_api::host::{
@@ -21,7 +22,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Отметки уровня на плане и разрезе, оси (предварительная версия) и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые оси, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -84,7 +85,9 @@ impl BuiltinPlugin for Spds {
         handle: ocs_plugin_api::host::Handle,
         _point: [f64; 3],
     ) -> bool {
-        level::plan::edit(host, handle) || level::series::edit(host, handle)
+        axis::edit(host, handle)
+            || level::plan::edit(host, handle)
+            || level::series::edit(host, handle)
     }
 
     fn on_custom_grip_event(
@@ -101,7 +104,8 @@ impl BuiltinPlugin for Spds {
             return true;
         }
         let kind = ribbon::Kind::lookup(cmd);
-        if level::style::dispatch(host, cmd)
+        if axis::dispatch(host, cmd)
+            || styles::dispatch(host, cmd)
             || level::plan::dispatch(host, cmd)
             || level::series::dispatch(host, cmd)
         {
@@ -119,35 +123,18 @@ impl BuiltinPlugin for Spds {
             level::apply(host);
             return true;
         }
-        if !cmd.eq_ignore_ascii_case(AXIS) {
-            if let Some(k) = kind {
-                tools::start(host, k);
-                return true;
-            }
-            return false;
+        if let Some(k) = kind {
+            tools::start(host, k);
+            return true;
         }
-        extra::style::ensure_axis_line(host);
-        let doc = host.document();
-        let scale = extra::style::scale(host, AXIS);
-        let style = extra::style::current(AXIS);
-        let mut axis = axis::Axis::new(style.layer(doc), scale);
-        axis.font = style.font(doc);
-        axis.style = style;
-        if let Some(line) = extra::style::axis_line(doc)
-            .or_else(|| doc.line_types.get("DASHDOT").map(|l| l.name.clone()))
-        {
-            axis.linetype = line;
-            axis.linetype_scale = scale / doc.header.linetype_scale.max(1e-8);
-        }
-        host.start_interactive(Box::new(axis));
-        true
+        false
     }
 }
 
 ocs_plugin_api::export_plugin!(Spds::default());
 
 #[test]
-fn release_ribbon_has_only_four_panels() {
+fn release_ribbon_has_only_tested_commands() {
     let ribbon = Spds::default().ribbon();
     assert_eq!(ribbon.title(), "Open SPDS");
     let [draw, modify, groups @ ..] = ribbon.ribbon_groups() else {
@@ -180,34 +167,44 @@ fn release_ribbon_has_only_four_panels() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[1].title, "Отметки уровня");
+    assert_eq!(groups.len(), 3);
     let expected = [
+        ("Оси", vec![AXIS]),
         (
-            [AXIS, "SPDS_GRID", "SPDS_POLAR_GRID", "SPDS_ARC_AXIS"],
-            ["SPDS_GRID", "SPDS_POLAR_GRID", "SPDS_ARC_AXIS"],
-        ),
-        (
-            [
+            "Отметки уровня",
+            vec![
                 level::CREATE,
+                level::plan::PREFIX,
                 "SPDS_LEVEL_BASE",
                 "SPDS_LEVEL_ALIGN",
-                level::plan::PREFIX,
             ],
-            [level::style::COMMAND, level::CREATE, level::plan::PREFIX],
         ),
+        ("Стили", vec![styles::COMMAND]),
     ];
-    for (group, (commands, quick)) in groups.iter().zip(expected) {
-        let [RibbonItem::LargeDropdown { items, default, .. }, RibbonItem::ToolGrid { columns }] =
-            group.tools.as_slice()
-        else {
-            panic!("Проверьте состав панели")
-        };
-        assert_eq!(*default, commands[0]);
-        assert!(items.iter().map(|item| item.0).eq(commands));
-        assert!(columns.iter().flatten().map(|t| t.id).eq(quick));
-        for id in commands {
-            assert_eq!(ribbon::Kind::lookup(id).unwrap().item().0, id);
-        }
+    for (group, (title, ids)) in groups.iter().zip(expected) {
+        assert_eq!(group.title, title);
+        let actual: Vec<_> = group
+            .tools
+            .iter()
+            .map(|item| {
+                let (RibbonItem::LargeTool(t) | RibbonItem::LabeledTool(t)) = item else {
+                    panic!("Лишнее меню")
+                };
+                assert!(matches!(&t.event, ModuleEvent::Command(cmd) if cmd == t.id));
+                t.id
+            })
+            .collect();
+        assert_eq!(actual, ids);
+    }
+}
+
+#[test]
+fn release_manifest_matches_binary() {
+    let manifest = include_str!("../plugin.toml");
+    for expected in [
+        format!("api_version = {}", ApiVersion::CURRENT.major),
+        format!("version = \"{}\"", MANIFEST.version),
+    ] {
+        assert!(manifest.lines().any(|line| line == expected), "{expected}");
     }
 }

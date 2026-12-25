@@ -1,6 +1,6 @@
 //! Интерактивные команды Open SPDS. При отмене геометрия чертежа не меняется.
 mod alignment;
-mod axes;
+pub(crate) mod axes;
 pub(crate) mod drawing;
 pub(crate) mod metrics;
 mod options;

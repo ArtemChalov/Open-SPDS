@@ -183,7 +183,7 @@ fn send(
 // Публикуем результат своей правки до возврата в редактор. Иначе при
 // немедленном QSAVE фоновая перерисовка меняла бы геометрию уже после
 // снимка для записи. Открытие DWG и Undo/Redo обслуживает очередь ниже.
-pub(super) fn publish_written(host: &mut dyn HostApi, marks: impl Iterator<Item = (u64, Value)>) {
+pub(crate) fn publish_written(host: &mut dyn HostApi, marks: impl Iterator<Item = (u64, Value)>) {
     match send(
         |req| host.op_invoke(req),
         OP_GRAPHICS_SET,
@@ -244,6 +244,8 @@ impl Job {
                     owners.insert(h, graphics(&mark, page.rev));
                 } else if let Some(mark) = crate::level::plan::net::read(&doc, e) {
                     owners.insert(h, mark.graphics(Some(page.rev)));
+                } else if let Some(axis) = crate::axis::read(&doc, e) {
+                    owners.insert(h, axis.graphics(Some(page.rev)));
                 }
             }
         }

@@ -1,221 +1,428 @@
-use ocs_plugin_api::host::document::entities::{
-    Circle, Line, Text, TextHorizontalAlignment, TextVerticalAlignment,
+//! Одиночная прямая ось SPDS.NET. В DWG остаётся одна полилиния.
+//! Вершины задают строительную длину, выступы в неё не входят.
+use crate::{
+    extra::style,
+    level::series::{
+        net::{field, flag, number, record},
+        source::{self, data_record, patch, Written},
+    },
+    tools::metrics::Font,
 };
-use ocs_plugin_api::host::{
-    CommandStep, EntityType, InteractiveCommand, InteractiveInputKind, PreviewWire,
+use ocs_plugin_api::{
+    drawing::{DataValue, DrawingChange, DrawingObject, ObjectColor, RecordValue, Shape},
+    host::{
+        document::acadrust::{objects::ObjectType, types::Vector3, CadDocument},
+        EntityType as E, Handle, HostApi, XRecordEntry, XRecordValue,
+    },
 };
-
-type Point = [f64; 3];
-
-enum Step {
-    Mark,
-    Start,
-    End(Point),
-}
-
-pub struct Axis {
-    step: Step,
-    mark: String,
-    layer: String,
-    radius: f64,
-    pub style: crate::extra::style::Style,
-    pub font: Option<String>,
-    pub linetype: String,
-    pub linetype_scale: f64,
-}
-
-impl Axis {
-    pub fn new(layer: String, scale: f64) -> Self {
-        Self {
-            step: Step::Mark,
-            mark: "1".into(),
-            layer,
-            style: Default::default(),
-            font: None,
-            radius: 5.0 * scale,
-            linetype: "ByLayer".into(),
-            linetype_scale: 1.0,
-        }
-    }
-
-    // Марка касается начала оси снаружи. Обе точки лежат на высоте первой.
-    fn geometry(&self, mut end: Point) -> Option<(Point, Point, Point)> {
-        let Step::End(start) = self.step else {
-            return None;
-        };
-        end[2] = start[2];
-        let dx = end[0] - start[0];
-        let dy = end[1] - start[1];
-        let length = dx.hypot(dy);
-        if !length.is_finite() || length < 1e-9 {
-            return None;
-        }
-        let center = [
-            start[0] - dx / length * self.radius,
-            start[1] - dy / length * self.radius,
-            start[2],
-        ];
-        Some((start, end, center))
-    }
-}
-
-impl InteractiveCommand for Axis {
-    fn prompt(&self) -> String {
-        match self.step {
-            Step::Mark => "Марка оси (1–3 буквы или цифры) <1>".into(),
-            Step::Start => "Укажите начало оси со стороны марки".into(),
-            Step::End(_) => "Укажите другую точку оси".into(),
-        }
-    }
-
-    fn input_kind(&self) -> InteractiveInputKind {
-        match self.step {
-            Step::Mark => InteractiveInputKind::FreeText,
-            _ => InteractiveInputKind::Point,
-        }
-    }
-
-    fn on_text_input(&mut self, text: &str) -> CommandStep {
-        if matches!(self.step, Step::Mark) {
-            let text = text.trim();
-            if text.chars().count() > 3 || !text.chars().all(char::is_alphanumeric) {
-                return CommandStep::NeedPoint;
-            }
-            if !text.is_empty() {
-                self.mark = text.into();
-            }
-            self.step = Step::Start;
-        }
-        CommandStep::NeedPoint
-    }
-
-    fn on_enter(&mut self) -> CommandStep {
-        match self.step {
-            Step::Mark => self.on_text_input(""),
-            _ => CommandStep::Cancel,
-        }
-    }
-
-    fn on_undo_step(&mut self) -> Option<CommandStep> {
-        self.step = match self.step {
-            Step::End(_) => Step::Start,
-            Step::Start => {
-                self.mark = "1".into();
-                Step::Mark
-            }
-            Step::Mark => return Some(CommandStep::Cancel),
-        };
-        Some(CommandStep::NeedPoint)
-    }
-
-    fn on_cursor_move(&mut self, pt: Point) -> Vec<PreviewWire> {
-        let Some((start, end, center)) = self.geometry(pt) else {
-            return Vec::new();
-        };
-        vec![
-            PreviewWire::new(vec![start, end]),
-            PreviewWire::Circle {
-                center,
-                radius: self.radius,
-                color: None,
-            },
-        ]
-    }
-
-    fn on_point(&mut self, pt: Point) -> CommandStep {
-        if !pt.iter().all(|v| v.is_finite()) {
-            return CommandStep::NeedPoint;
-        }
-        if matches!(self.step, Step::Start) {
-            self.step = Step::End(pt);
-            return CommandStep::NeedPoint;
-        }
-        let Some(([x, y, z], [ex, ey, _], [cx, cy, _])) = self.geometry(pt) else {
-            return CommandStep::NeedPoint;
-        };
-        let mut line = Line::from_coords(x, y, z, ex, ey, z);
-        let mut circle = Circle::from_coords(cx, cy, z, self.radius);
-        let height = self.radius
-            * if self.mark.chars().count() == 3 {
-                0.5
-            } else {
-                0.7
-            };
-        let mut text = Text::with_value(&self.mark, circle.center).with_height(height);
-        text.horizontal_alignment = TextHorizontalAlignment::Center;
-        text.vertical_alignment = TextVerticalAlignment::Middle;
-        text.alignment_point = Some(circle.center);
-        line.common.layer.clone_from(&self.layer);
-        line.common.linetype.clone_from(&self.linetype);
-        line.common.linetype_scale = self.linetype_scale;
-        circle.common.layer.clone_from(&self.layer);
-        circle.common.linetype = "Continuous".into();
-        text.common.layer.clone_from(&self.layer);
-        for common in [&mut text.common, &mut line.common, &mut circle.common] {
-            self.style.decorate(common);
-            crate::extra::tag(common, "AXIS");
-        }
-        if let Some(font) = &self.font {
-            text.style = font.clone();
-        }
-        CommandStep::CommitManyAndEnd(vec![
-            EntityType::Line(line),
-            EntityType::Circle(circle),
-            EntityType::Text(text),
-        ])
-    }
-}
-
+mod catalog;
+mod command;
+pub(crate) mod editor;
+mod layout;
+mod properties;
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
+pub(crate) use command::{dispatch, edit};
+pub(crate) use properties::{edit_property, section};
 
-    #[test]
-    fn preview_matches_commit_on_current_layer() {
-        let mut axis = Axis::new("Оси".into(), 100.0);
-        axis.on_text_input(" Б2 ");
-        axis.on_point([10.0, 20.0, 3.0]);
-        let end = [310.0, 420.0, 0.0];
-        let preview = axis.on_cursor_move(end);
-        assert_eq!(
-            preview[1],
-            PreviewWire::Circle {
-                center: [-290.0, -380.0, 3.0],
-                radius: 500.0,
-                color: None,
+type Pt = [f64; 3];
+const TITLE: &str = "Отдельная ось";
+const APP: &str = "SPDS.NET";
+const KEY: &str = "spds.net.axisline";
+const STYLE: &str = "spds.net.axisstyle";
+
+const DEFAULT: &str = "tp1|id1|nmОтдельная ось|th3.5|tsGOST-2.304_Type-B|fb5|fe10|ib5|ie15|f010|rd5|as3|a10|a20|ln*Текущий*|lc1|cm192|ci256|an1|us1|";
+const INVALID: &str = "Проверьте параметры прямой оси СПДС.";
+const STALE: &str = "Ось или стиль изменились. Повторите правку.";
+
+#[derive(Clone, Debug, PartialEq)]
+struct End {
+    extension: f64,
+    reach: f64,
+    angle: f64, // радианы
+}
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Axis {
+    handle: Handle,
+    points: [Pt; 2],
+    name: String,
+    both: bool,
+    ends: [End; 2],
+    radius: f64,
+    height: f64,
+    font: Font,
+    annotative: bool,
+    scale: f64,
+    paper: f64,
+    style: String,
+    raw: String,
+}
+fn valid(p: Pt) -> bool {
+    p[2] == 0. && p.iter().all(|v| v.abs() <= 1e12)
+}
+fn fresh(host: &dyn HostApi) -> Result<Axis, String> {
+    let list = catalog::Catalog::load(host.document())?;
+    from_style(host, list.current(), true)
+}
+fn from_style(host: &dyn HostApi, raw: &str, local: bool) -> Result<Axis, String> {
+    let style = raw.to_string();
+    let pref = if local && catalog::id(raw) == "1" {
+        style::current(crate::AXIS)
+    } else {
+        Default::default()
+    };
+    let doc = host.document();
+    let font = pref
+        .font(doc)
+        .unwrap_or(field(&style, "ts").map_err(|_| INVALID)?.into());
+    let n = |key| number(&style, key).map_err(|_| INVALID);
+    let m = Axis {
+        handle: Handle::NULL,
+        points: [[0.; 3], [0., -1., 0.]],
+        name: "1".into(),
+        both: false,
+        ends: [
+            End {
+                extension: n("fb")?,
+                reach: n("ib")?,
+                angle: n("a1")?.to_radians(),
+            },
+            End {
+                extension: n("fe")?,
+                reach: n("ie")?,
+                angle: n("a2")?.to_radians(),
+            },
+        ],
+        radius: n("rd")?,
+        height: n("th")?,
+        font: Font::choices(host)
+            .into_iter()
+            .find(|f| f.name.eq_ignore_ascii_case(&font))
+            .ok_or("Стиль текста оси отсутствует в чертеже.")?,
+        // Явный масштаб активного локального стиля фиксирует оформление в модели.
+        annotative: pref.fixed_scale().is_none()
+            && field(&style, "an").map_err(|_| INVALID)? == "1",
+        scale: pref.fixed_scale().unwrap_or(n("us")?),
+        paper: 1. / doc.header.annotation_scale_value,
+        style,
+        raw: String::new(),
+    };
+    m.validate()?;
+    Ok(m)
+}
+
+pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Axis> {
+    let E::LwPolyline(p) = e else { return None };
+    p.common.extended_data.get_record(APP)?;
+    let dict = p.common.xdictionary_handle?;
+    let ObjectType::Dictionary(d) = doc.objects.get(&dict)? else {
+        return None;
+    };
+    let ObjectType::XRecord(obj) = doc.objects.get(&d.get(KEY)?)? else {
+        return None;
+    };
+    let ObjectType::XRecord(class) = doc.objects.get(&d.get("spds.net.app")?)? else {
+        return None;
+    };
+    let raw = record(obj)?;
+    let [a, b] = p.vertices.as_slice() else {
+        return None;
+    };
+    if !class.entries_complete
+        || obj.owner != dict
+        || class.owner != dict
+        || d.owner != p.common.handle
+        || !matches!(
+            class.entries.as_slice(),
+            [XRecordEntry {
+                code: 90,
+                value: XRecordValue::Int32(1)
+            }]
+        )
+        || field(raw, "ver").ok()? != "2"
+        || field(raw, "xd").ok()? != "1"
+        || p.is_closed
+        || p.normal != Vector3::UNIT_Z
+        || p.elevation != 0.
+        || p.constant_width != 0.
+        || p.vertices
+            .iter()
+            .any(|v| v.bulge != 0. || v.start_width != 0. || v.end_width != 0.)
+    {
+        return None;
+    }
+    // До проверки других видов маркеров не выдаём их за одиночные.
+    for key in ["m0", "m2", "m3"] {
+        if flag(raw, key).ok()? {
+            return None;
+        }
+    }
+    for key in ["tp1", "ts1"] {
+        if !field(raw, key).ok()?.is_empty() {
+            return None;
+        }
+    }
+    if field(raw, "ms0").ok()? != "0"
+        || field(raw, "t1").ok()? != "0"
+        || number(raw, "tpr").ok()? != 0.
+    {
+        return None;
+    }
+    let id = field(raw, "si").ok()?;
+    let style = catalog::find(doc, id)?;
+    let font_id = field(raw, "tps").ok()?.parse::<u64>().ok()?;
+    let name = &doc
+        .text_styles
+        .iter()
+        .find(|f| f.handle.value() == font_id)?
+        .name;
+    let n = |key| number(raw, key).ok();
+    let m = Axis {
+        handle: p.common.handle,
+        points: [a, b].map(|v| [v.location.x, v.location.y, 0.]),
+        name: field(raw, "tn1").ok()?.into(),
+        both: flag(raw, "mb").ok()?,
+        ends: [
+            End {
+                extension: n("bf")?,
+                reach: n("ib")?,
+                angle: n("mab")?,
+            },
+            End {
+                extension: n("ef")?,
+                reach: n("ie")?,
+                angle: n("mae")?,
+            },
+        ],
+        radius: number(style, "rd").ok()?,
+        height: n("tph")?,
+        font: Font::for_doc(doc).into_iter().find(|f| f.name == *name)?,
+        annotative: flag(raw, "an").ok()?,
+        scale: n("us")?,
+        paper: 1. / doc.header.annotation_scale_value,
+        style: style.into(),
+        raw: raw.into(),
+    };
+    m.validate().ok()?;
+    Some(m)
+}
+pub(crate) fn load(host: &dyn HostApi, h: Handle) -> Option<Axis> {
+    let doc = host.document();
+    let e = doc.get_entity(h)?;
+    if doc.layers.get(&e.common().layer)?.is_locked() {
+        return None;
+    }
+    read(doc, e)
+}
+fn axis_record(text: String) -> ocs_plugin_api::drawing::DataRecord {
+    data_record(KEY, 1, RecordValue::Text(text))
+}
+impl Axis {
+    fn factor(&self) -> f64 {
+        self.scale * if self.annotative { self.paper } else { 1. }
+    }
+    fn validate(&self) -> Result<(), String> {
+        if self.name.trim().is_empty()
+            || self.name.chars().count() > 64
+            || self.name.contains('|')
+            || self.name.chars().any(char::is_control)
+        {
+            return Err("Введите марку оси до 64 знаков без | и переносов строк.".into());
+        }
+        let [a, b] = self.points;
+        if !valid(a)
+            || !valid(b)
+            || !(1e-8..=1e12).contains(&(b[0] - a[0]).hypot(b[1] - a[1]))
+            || !(0.01..=1000.).contains(&self.radius)
+            || !(0.01..=1000.).contains(&self.height)
+            || !(0.0..=1e10).contains(&self.paper)
+            || self.paper == 0.
+            || !(0.01..=100000.).contains(&self.scale)
+            || !(1e-8..=1e10).contains(&self.factor())
+            || self.ends.iter().any(|e| {
+                !(0.0..=10000.).contains(&e.extension)
+                    || !(0.0..=10000.).contains(&e.reach)
+                    || !(0.0..=45.000001).contains(&e.angle.to_degrees().abs())
+            })
+        {
+            return Err(INVALID.into());
+        }
+        Ok(())
+    }
+    fn font_id(&self, host: &dyn HostApi) -> Result<u64, String> {
+        host.document()
+            .text_styles
+            .iter()
+            .find(|f| f.name.eq_ignore_ascii_case(&self.font.name))
+            .map(|s| s.handle.value())
+            .ok_or_else(|| "Стиль текста оси не найден.".into())
+    }
+    fn encode(&self, font: u64) -> Result<String, String> {
+        let id = field(&self.style, "id").map_err(|_| INVALID)?;
+        let arrow = number(&self.style, "as").map_err(|_| INVALID)?;
+        let offset = number(&self.style, "f0").map_err(|_| INVALID)?;
+        let [a, b] = &self.ends;
+        Ok(format!("ver2|xd1|si{id}|r0{}|as{arrow}|tp0|tp1|tp2|tp3|tn0|tn1{}|tn2|tn3|ts0|ts1|ts2|ts3|tph{}|tps{font}|tpr0|m0False|m2False|m3False|mb{}|ms00|t00|t10|t20|t30|bf{}|ef{}|f0{offset}|ib{}|ie{}|mab{}|mae{}|an{}|us{}",
+            self.radius,self.name,self.height,source::flag(self.both),a.extension,b.extension,a.reach,b.reach,a.angle,b.angle,source::flag(self.annotative),self.scale))
+    }
+    fn create(&self, host: &mut dyn HostApi) -> Result<(), String> {
+        self.validate()?;
+        let list = catalog::Catalog::load(host.document())?;
+        if list.current() != self.style {
+            return Err(STALE.into());
+        }
+        let pref = if catalog::id(&self.style) == "1" {
+            style::current(crate::AXIS)
+        } else {
+            Default::default()
+        };
+        let layer = catalog::layer(host.document(), &self.style)?
+            .unwrap_or_else(|| pref.layer(host.document()));
+        let color = pref
+            .color_index()
+            .map(ObjectColor::Index)
+            .unwrap_or(catalog::color(&self.style)?);
+        if host
+            .document()
+            .layers
+            .get(&layer)
+            .is_none_or(|l| l.is_locked())
+        {
+            return Err("Выберите разблокированный слой для оси.".into());
+        }
+        self.font.ensure(host)?;
+        let raw = self.encode(self.font_id(host)?)?;
+        let linetype = style::axis_type(host)?;
+        let mut changes = vec![];
+        if !list.stored {
+            changes.push(list.record());
+        }
+        changes.push(DrawingChange::Create(DrawingObject {
+            layer: Some(layer),
+            color: Some(color),
+            linetype: Some(linetype),
+            linetype_scale: Some(1.),
+            shape: Some(Shape::Polyline {
+                vertices: self.points.map(|[x, y, _]| [x, y, 0., 0., 0.]).to_vec(),
+                closed: false,
+                elevation: 0.,
+                normal: [0., 0., 1.],
+            }),
+            xdata: [(APP.into(), vec![DataValue::Text(APP.into())])].into(),
+            records: vec![
+                data_record("spds.net.app", 90, RecordValue::Int32(1)),
+                axis_record(raw),
+            ],
+            ..Default::default()
+        }));
+        source::write(host, TITLE, changes, &[Written::Axis(self)])
+    }
+    fn changed_record(&self, next: &Self, font: Option<u64>) -> Result<String, String> {
+        let mut changes = vec![];
+        macro_rules! put {
+            ($key:literal,$a:expr,$b:expr) => {
+                if $a != $b {
+                    changes.push(($key, ($b).to_string()))
+                }
+            };
+        }
+        if catalog::id(&self.style) != catalog::id(&next.style) {
+            changes.push(("si", catalog::id(&next.style).to_owned()));
+            changes.push(("r0", next.radius.to_string()));
+            for key in ["as", "f0"] {
+                changes.push((key, catalog::get(&next.style, key)?.to_owned()));
             }
+        }
+        put!("tn1", self.name, next.name);
+        put!("mb", source::flag(self.both), source::flag(next.both));
+        put!("tph", self.height, next.height);
+        put!(
+            "an",
+            source::flag(self.annotative),
+            source::flag(next.annotative)
         );
-        let CommandStep::CommitManyAndEnd(items) = axis.on_point(end) else {
-            panic!()
-        };
-        let [EntityType::Line(line), EntityType::Circle(circle), EntityType::Text(text)] =
-            items.as_slice()
-        else {
-            panic!()
-        };
-        assert_eq!(line.end.z, 3.0);
-        assert_eq!(circle.center.x, -290.0);
-        assert_eq!(circle.center.y, -380.0);
-        assert_eq!(text.alignment_point, Some(circle.center));
-        assert_eq!(text.value, "Б2");
-        assert!(items.iter().all(|e| e.common().layer == "Оси"));
+        put!("us", self.scale, next.scale);
+        for (i, (ext, reach, angle)) in [("bf", "ib", "mab"), ("ef", "ie", "mae")]
+            .into_iter()
+            .enumerate()
+        {
+            let (a, b) = (&self.ends[i], &next.ends[i]);
+            for (key, old, new) in [
+                (ext, a.extension, b.extension),
+                (reach, a.reach, b.reach),
+                (angle, a.angle, b.angle),
+            ] {
+                if old != new {
+                    changes.push((key, new.to_string()))
+                }
+            }
+        }
+        if let Some(id) = font {
+            changes.push(("tps", id.to_string()))
+        }
+        patch(&self.raw, &changes).map_err(|_| INVALID.into())
     }
+}
+fn update(host: &mut dyn HostApi, edits: &[(Axis, Axis)]) -> Result<(), String> {
+    let mut changes = vec![];
+    let mut owners = vec![];
+    for (old, new) in edits {
+        new.validate()?;
+        if load(host, old.handle).as_ref() != Some(old) {
+            return Err(STALE.into());
+        }
+    }
+    for (old, new) in edits {
+        if old == new {
+            continue;
+        }
+        let reassigned = catalog::id(&old.style) != catalog::id(&new.style);
+        let (layer, color) = if reassigned {
+            if catalog::find(host.document(), catalog::id(&new.style)) != Some(new.style.as_str()) {
+                return Err(STALE.into());
+            }
+            (
+                catalog::layer(host.document(), &new.style)?,
+                Some(catalog::color(&new.style)?),
+            )
+        } else {
+            (None, None)
+        };
+        let font = if old.font != new.font {
+            new.font.ensure(host)?;
+            Some(new.font_id(host)?)
+        } else {
+            None
+        };
+        let raw = old.changed_record(new, font)?;
+        changes.push(DrawingChange::Update(DrawingObject {
+            layer,
+            color,
+            handle: Some(format!("{:X}", old.handle.value())),
+            records: vec![axis_record(raw)],
+            ..Default::default()
+        }));
+        owners.push(Written::Axis(new));
+    }
+    source::write(host, TITLE, changes, &owners)
+}
 
-    #[test]
-    fn invalid_mark_and_coincident_points_do_not_commit() {
-        let mut axis = Axis::new("0".into(), 1.0);
-        axis.on_text_input("1234");
-        assert_eq!(axis.input_kind(), InteractiveInputKind::FreeText);
-        axis.on_enter();
-        assert_eq!(axis.input_kind(), InteractiveInputKind::Point);
-        axis.on_point([0.0; 3]);
-        assert!(axis.on_cursor_move([0.0; 3]).is_empty());
-        assert!(matches!(
-            axis.on_point([0.0, 0.0, 7.0]),
-            CommandStep::NeedPoint
-        ));
-        axis.on_undo_step();
-        assert!(axis.on_cursor_move([10.0; 3]).is_empty());
-        assert!(matches!(axis.on_enter(), CommandStep::Cancel));
+// При назначении стиля оставляем марку, вторую сторону и индивидуальные углы.
+fn assign(host: &dyn HostApi, axis: &Axis, target: &str) -> Result<Axis, String> {
+    if axis.style == target {
+        return Ok(axis.clone());
     }
+    let template = from_style(host, target, false)?;
+    let mut next = axis.clone();
+    for (end, source) in next.ends.iter_mut().zip(template.ends) {
+        end.extension = source.extension;
+        end.reach = source.reach;
+    }
+    next.style = template.style;
+    next.radius = template.radius;
+    next.height = template.height;
+    next.font = template.font;
+    next.annotative = template.annotative;
+    next.scale = template.scale;
+    Ok(next)
 }

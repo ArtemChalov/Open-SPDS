@@ -1,16 +1,8 @@
 pub(crate) mod style;
-use ocs_plugin_api::host::{
-    document::acadrust::xdata::{ExtendedDataRecord, XDataValue},
-    HostApi,
-};
+use ocs_plugin_api::host::HostApi;
 use std::{fs, path::PathBuf};
 type Result<T> = std::result::Result<T, String>;
 pub(crate) const APP: &str = "OPEN_SPDS";
-pub(crate) fn tag(e: &mut ocs_plugin_api::host::document::entities::EntityCommon, kind: &str) {
-    let mut rec = ExtendedDataRecord::new(APP);
-    rec.add_value(XDataValue::String(kind.into()));
-    e.extended_data.upsert_record(rec);
-}
 fn profile(file: &str) -> Result<PathBuf> {
     Ok(
         PathBuf::from(std::env::var_os("APPDATA").ok_or("Недоступен профиль Windows.")?)

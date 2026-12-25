@@ -54,7 +54,7 @@ impl Net {
     }
 }
 
-pub(in crate::level) fn field<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
+pub(crate) fn field<'a>(s: &'a str, key: &str) -> Result<&'a str, String> {
     let mut parts = s.split('|').filter_map(|v| v.strip_prefix(key));
     let value = parts.next().ok_or(INVALID)?;
     if parts.next().is_some() {
@@ -62,21 +62,21 @@ pub(in crate::level) fn field<'a>(s: &'a str, key: &str) -> Result<&'a str, Stri
     }
     Ok(value)
 }
-pub(in crate::level) fn number(s: &str, key: &str) -> Result<f64, String> {
+pub(crate) fn number(s: &str, key: &str) -> Result<f64, String> {
     field(s, key)?
         .parse::<f64>()
         .ok()
         .filter(|v| v.is_finite())
         .ok_or_else(|| INVALID.into())
 }
-pub(in crate::level) fn flag(s: &str, key: &str) -> Result<bool, String> {
+pub(crate) fn flag(s: &str, key: &str) -> Result<bool, String> {
     match field(s, key)? {
         "True" => Ok(true),
         "False" => Ok(false),
         _ => Err(INVALID.into()),
     }
 }
-pub(in crate::level) fn record(
+pub(crate) fn record(
     r: &ocs_plugin_api::host::document::acadrust::objects::XRecord,
 ) -> Option<&str> {
     if !r.entries_complete || r.entries.len() != 1 || r.entries[0].code != 1 {

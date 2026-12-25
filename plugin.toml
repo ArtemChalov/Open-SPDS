@@ -1,12 +1,12 @@
 [plugin]
 id = "local.spds"
 name = "Open SPDS"
-version = "0.2.20"
+version = "0.2.22-beta"
 library = "spds.dll"
-description = "Отметки уровня на плане и разрезе, оси (предварительная версия) и штатные команды черчения и изменения Open CAD Studio"
+description = "Прямые оси, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio"
 
 [opencad]
-api_version = 93
+api_version = 100
 ribbon_order = 160
 command_prefixes = ["SPDS_"]
 xdata_apps = ["OPEN_SPDS", "SPDS.NET"]

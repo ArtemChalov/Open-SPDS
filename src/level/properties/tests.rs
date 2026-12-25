@@ -637,6 +637,14 @@ fn plan_samples_properties_and_group_writes() {
                 }
             );
             let graphics = m.graphics(Some(37));
+            assert_eq!(graphics["mode"], "replace");
+            assert_eq!(graphics["expected_rev"], 37);
+            let (owner, written) = m.written("AC").unwrap();
+            assert_eq!(owner, 0xAC);
+            assert_eq!(written["owner"], "AC");
+            assert_eq!(written["mode"], "replace");
+            assert!(written.get("expected_rev").is_none());
+            assert_eq!(written["parts"], graphics["parts"]);
             let parts = graphics["parts"].as_array().unwrap();
             assert_eq!(
                 parts.len(),
@@ -711,5 +719,93 @@ fn plan_samples_properties_and_group_writes() {
         let m = marks.iter().find(|m| m.value == 3.).unwrap();
         h.select(&mut p, &[m.handle]);
         assert_eq!(h.rows[0].rows[5].value, Value::Number(3.));
+    }
+}
+
+#[test]
+#[ignore = "Снимок AutoCAD с четырьмя осями в SPDS_AXIS_SAMPLE"]
+fn axis_palette_writes_only_the_selected_axes_in_one_undo_group() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_AXIS_SAMPLE").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let ids = h
+        .doc
+        .model_space_entities()
+        .map(|e| e.common().handle)
+        .collect::<Vec<_>>();
+    let mut p = Palette::default();
+    h.select(&mut p, &ids);
+    assert_eq!(h.rows.len(), 1);
+    assert_eq!(h.rows[0].id, "axis_source");
+    assert_eq!(h.rows[0].targets.len(), 4);
+    assert_eq!(h.rows[0].rows[0].value, Value::Mixed);
+    h.edit(&mut p, "ef", Value::Number(12.5));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.requests.len(), 1);
+    let req = &h.requests[0];
+    assert!(req.undo.is_some());
+    assert_eq!(req.items.len(), 4);
+    for item in &req.items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        let change = &data["update"];
+        assert!(change.get("shape").is_none());
+        assert_eq!(change["records"][0]["name"], "spds.net.axisline");
+        assert!(change["records"][0]["entries"][0]["value"]
+            .as_str()
+            .unwrap()
+            .contains("|ef12.5|"));
+    }
+    h.edit(&mut p, "mark", Value::Text("bad|tn1".into()));
+    assert_eq!(h.errors.len(), 1);
+    assert_eq!(h.requests.len(), 1);
+}
+
+#[test]
+#[ignore = "Нужен снимок СПДС.NET в SPDS_AXIS_STYLES"]
+fn axis_styles_palette_assigns_only_different_styles() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_AXIS_STYLES").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let ids = h
+        .doc
+        .model_space_entities()
+        .map(|e| e.common().handle)
+        .collect::<Vec<_>>();
+    let mut p = Palette::default();
+    h.select(&mut p, &ids);
+    let r = h.rows[0]
+        .rows
+        .iter()
+        .find(|r| r.id == "source_style")
+        .unwrap();
+    assert_eq!(r.value, Value::Mixed);
+    assert!(
+        matches!(&r.editor,Editor::Choice(options) if options==&["Отдельная ось","Новый стиль"])
+    );
+    h.edit(&mut p, "source_style", Value::Text("Новый стиль".into()));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.requests.len(), 1);
+    let req = &h.requests[0];
+    assert!(req.undo.is_some());
+    assert_eq!(req.items.len(), 3);
+    for item in &req.items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        let change = &data["update"];
+        assert!(change.get("shape").is_none());
+        assert_eq!(change["color"], 3);
+        let raw = change["records"][0]["entries"][0]["value"]
+            .as_str()
+            .unwrap();
+        assert!(
+            raw.contains("|si134426877089017270|r08|as4|")
+                && raw.contains("|mae0|")
+                && raw.contains("|tph6|")
+        );
     }
 }

@@ -6,7 +6,8 @@ from compatibility import run
 
 def scenario(cmd, query):
     def editor():
-        return cmd("action", name="ribbon_press", value="local.spds/SPDS_LEVEL_STYLE")["plugin_dialog"]
+        cmd("action", name="ribbon_press", value="local.spds/SPDS_STYLE")
+        return field("style_page=1")
 
     def field(value):
         return cmd("action", name="plugin_dialog", value=value).get("plugin_dialog")
@@ -24,10 +25,10 @@ def scenario(cmd, query):
     cmd("run", cmd="CANNOSCALE 1:100")
     initial = editor()
     verify(initial, "Основной", 5, "Standard")
-    fonts = initial["rows"][3]["controls"][0]["Choice"]["options"]
+    fonts = initial["rows"][0]["controls"][0]["Tabs"]["pages"][1]["Column"]["controls"][3]["Choice"]["options"]
     assert field("style=1")["values"]["name"]["Text"] == ""
     field("name=основной")
-    assert "уже есть" in field("submit")["values"]["spds_hint"]["Text"]
+    assert "уже есть" in field("submit")["values"]["level_hint"]["Text"]
     field("name=Фасад")
     field("height=3.5")
     field("font=" + str(fonts.index("Arial")))
@@ -186,7 +187,7 @@ def serve(proc, tmp):
     doc = send("state", protocol=1)["document_id"]
     d = cmd("start", cmd="SPDS_LEVEL_STYLE")["plugin_dialog"]
     assert d["values"]["name"]["Text"] == "Основной"
-    assert len(d["rows"][0]["controls"][0]["Choice"]["options"]) == 2
+    assert len(d["rows"][0]["controls"][0]["Tabs"]["pages"][1]["Column"]["controls"][0]["Choice"]["options"]) == 2
     cmd("action", name="plugin_dialog", value="cancel")
     print("new drawing isolated OK")
     copies(cmd, lambda k: send("query", type=k)["entities"])

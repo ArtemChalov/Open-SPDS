@@ -441,8 +441,10 @@ impl Plan {
         parts.push(json!({"kind":"text","at":pt(l.center),"value":l.label,"height":l.height,
             "style":self.format.font.name,"rotation_deg":self.angle().to_degrees(),"anchor":"middle_center",
             "width_factor":self.format.font.factor}));
+        // Единичный отрезок хранит точку вставки и направление текста.
+        // На плане выводим только оформление, не меняя полилинию в DWG.
         let mut args =
-            json!({"owner":format!("{:X}",self.handle.value()),"mode":"append","parts":parts});
+            json!({"owner":format!("{:X}",self.handle.value()),"mode":"replace","parts":parts});
         if let Some(rev) = rev {
             args["expected_rev"] = json!(rev);
         }

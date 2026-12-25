@@ -47,14 +47,15 @@ pub(crate) fn enabled(host: &mut dyn HostApi) -> bool {
 
 use crate::level::plan::net::Plan;
 
-pub(in crate::level) enum Written<'a> {
+pub(crate) enum Written<'a> {
+    Axis(&'a crate::axis::Axis),
     Section(&'a Mark),
     Plan(&'a Plan),
 }
 
 // Keep the entire selection in one official drawing.write request. The
 // multi-batch helper can commit an earlier batch if a later one is rejected.
-pub(in crate::level) fn write(
+pub(crate) fn write(
     host: &mut dyn HostApi,
     label: &str,
     changes: Vec<DrawingChange>,
@@ -97,6 +98,7 @@ pub(in crate::level) fn write(
             let info: Value = serde_json::from_str(summary_json).ok()?;
             let handle = info["handle"].as_str()?;
             match mark {
+                Written::Axis(m) => m.written(handle),
                 Written::Section(m) => display::written(m, handle),
                 Written::Plan(m) => m.written(handle),
             }
@@ -185,7 +187,7 @@ fn points(m: &Mark) -> [[f64; 2]; 2] {
     [[x, y], [x + m.data.dx, y]]
 }
 
-pub(in crate::level) fn data_record(name: &str, code: i32, value: RecordValue) -> DataRecord {
+pub(crate) fn data_record(name: &str, code: i32, value: RecordValue) -> DataRecord {
     DataRecord {
         name: name.into(),
         entries: vec![RecordEntry { code, value }],
@@ -219,7 +221,7 @@ fn new_object(shape: Shape, layer: String, text: String) -> DrawingChange {
     })
 }
 
-pub(in crate::level) fn flag(b: bool) -> &'static str {
+pub(crate) fn flag(b: bool) -> &'static str {
     if b {
         "True"
     } else {
@@ -276,7 +278,7 @@ pub(super) fn create(host: &mut dyn HostApi, m: &Mark, x: f64) -> Result<(), Str
 
 // Patch only the changed fields. Keep unknown fields, source precision,
 // the reference point and the identity of the extension dictionary.
-pub(in crate::level) fn patch(raw: &str, fields: &[(&str, String)]) -> Result<String, String> {
+pub(crate) fn patch(raw: &str, fields: &[(&str, String)]) -> Result<String, String> {
     for (key, value) in fields {
         field(raw, key)?;
         if value.contains('|') || value.chars().any(char::is_control) {

@@ -14,6 +14,7 @@ pub struct Grips {
 #[derive(PartialEq)]
 enum Selected {
     Plan(crate::level::plan::Mark),
+    Axis(crate::axis::Axis),
     PlanNet(crate::level::plan::net::Plan),
     Level(crate::level::series::Mark),
 }
@@ -30,6 +31,7 @@ impl Selected {
                 return crate::level::series::source::load(host, handle)
                     .map(Self::Level)
                     .or_else(|| crate::level::plan::net::load(host, handle).map(Self::PlanNet))
+                    .or_else(|| crate::axis::load(host, handle).map(Self::Axis))
             }
             _ => return None,
         };
@@ -46,6 +48,7 @@ impl Selected {
             Self::Level(m) => m.publish(host),
             Self::Plan(m) => m.publish(host),
             Self::PlanNet(m) => m.publish(host),
+            Self::Axis(m) => m.publish(host),
         }
     }
     fn accepts(&self, event: &CustomGripEvent) -> bool {
@@ -53,6 +56,7 @@ impl Selected {
             Self::Level(m) => m.accepts(event),
             Self::Plan(m) => m.accepts(event),
             Self::PlanNet(m) => m.accepts(event),
+            Self::Axis(m) => m.accepts(event),
         }
     }
 }
@@ -138,6 +142,7 @@ impl Grips {
                     Selected::Level(m) => m.commit(host, &event),
                     Selected::Plan(m) => m.commit(host, event.point),
                     Selected::PlanNet(m) => m.commit(host, event.point),
+                    Selected::Axis(m) => m.commit(host, &event),
                 };
                 if let Err(e) = result {
                     host.push_error(&e)
@@ -150,6 +155,7 @@ impl Grips {
             Selected::Level(m) => m.preview(&event),
             Selected::Plan(m) => m.preview(event.point),
             Selected::PlanNet(m) => m.preview(event.point),
+            Selected::Axis(m) => m.preview(&event),
         };
         CustomGripResponse {
             preview,

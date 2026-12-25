@@ -45,64 +45,37 @@ fn button((id, label, icon): Item) -> ToolDef {
         event: ModuleEvent::Command(id.into()),
     }
 }
-fn panel(
-    id: &'static str,
-    title: &'static str,
-    label: &'static str,
-    kinds: &[Kind],
-) -> RibbonGroup {
-    let (default, _, icon) = kinds[0].item();
-    let menu = RibbonItem::LargeDropdown {
-        id,
-        label,
-        icon,
-        items: kinds.iter().map(|k| k.item()).collect(),
-        default,
-    };
-    if kinds[0] == Kind::Level {
-        let styles = button((
-            level::style::COMMAND,
-            "Стиль отметок…",
-            glyph!("M3 19h8M7 19 13 4l5 12M10 12h6", "M14 20l5-5 2 2-5 5h-2z"),
-        ));
-        return RibbonGroup {
-            title,
-            tools: vec![
-                menu,
-                RibbonItem::ToolGrid {
-                    columns: vec![vec![
-                        styles,
-                        button(Kind::Level.item()),
-                        button(Kind::Plan.item()),
-                    ]],
-                },
-            ],
-        };
-    }
-    let columns: Vec<Vec<ToolDef>> = kinds[1..]
-        .chunks(3)
-        .map(|col| col.iter().map(|k| button(k.item())).collect())
-        .collect();
-    RibbonGroup {
-        title,
-        tools: vec![menu, RibbonItem::ToolGrid { columns }],
-    }
-}
 pub fn groups() -> Vec<RibbonGroup> {
     use Kind::*;
     let panels = [
-        panel(
-            "SPDS_AXES_MENU",
-            "Оси",
-            "Ось",
-            &[Axis, Grid, Polar, ArcAxis],
-        ),
-        panel(
-            "SPDS_HEIGHT_MENU",
-            "Отметки уровня",
-            "Отметка\nуровня",
-            &[Level, Align, Recalc, Plan],
-        ),
+        RibbonGroup {
+            title: "Оси",
+            tools: vec![RibbonItem::LargeTool(button(Axis.item()))],
+        },
+        RibbonGroup {
+            title: "Отметки уровня",
+            tools: vec![
+                RibbonItem::LargeTool(button((level::CREATE, "Отметка\nуровня", Level.item().2))),
+                RibbonItem::LargeTool(button((
+                    level::plan::PREFIX,
+                    "Отметка\nна плане",
+                    Plan.item().2,
+                ))),
+                RibbonItem::LabeledTool(button(Align.item())),
+                RibbonItem::LabeledTool(button(Recalc.item())),
+            ],
+        },
+        RibbonGroup {
+            title: "Стили",
+            tools: vec![RibbonItem::LargeTool(button((
+                styles::COMMAND,
+                "Редактор\nстилей",
+                glyph!(
+                    "M3 4h15v6M3 4v16h7M6 8h9M6 12h6M6 16h3",
+                    "M12 21l1-4 7-7 2 2-7 7zM18 12l2 2"
+                ),
+            )))],
+        },
     ];
     native::groups().into_iter().chain(panels).collect()
 }

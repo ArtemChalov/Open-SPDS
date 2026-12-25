@@ -9,13 +9,10 @@ use ocs_plugin_api::{
     dialog::{DialogActionResponse as Reply, DialogEvent},
     host::{XRecordEntry as Entry, XRecordValue as X},
 };
-use std::sync::LazyLock;
 use uuid::Uuid;
 
 pub(crate) const COMMAND: &str = "SPDS_LEVEL_STYLE";
-const SAVE: &str = "SPDS_LEVEL_STYLE_SAVE";
 pub(super) const KEY: &str = "LEVEL_STYLES";
-const TITLE: &str = "Open SPDS · Стиль отметок";
 const NEW: &str = "Создать стиль…";
 const HINT: &str = "Изменения стиля применятся ко всем связанным отметкам.";
 pub(super) const UNLINKED: &str = "Без связи";
@@ -329,45 +326,34 @@ fn resolve_font(fonts: &[Font], name: &str) -> (usize, &'static str) {
     }
 }
 
-struct Editor {
-    tab: u64,
+pub(crate) struct Editor {
     catalog: Catalog,
     fonts: Vec<Font>,
 }
-static PENDING: LazyLock<Mutex<HashMap<u64, (Catalog, Font)>>> = LazyLock::new(Default::default);
-
-pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
-    if cmd.eq_ignore_ascii_case(SAVE) {
-        let pending = PENDING.lock().unwrap().remove(&host.tab_id());
-        if let Some((catalog, font)) = pending {
-            host.begin_undo_group("Стиль отметок");
-            let result = catalog.save(host, &font);
-            host.end_undo_group();
-            if let Err(e) = result {
-                host.push_error(&format!("Не удалось сохранить стиль отметок. {e}"));
-            }
-        }
-        return true;
+pub(crate) struct Changes(Catalog, Font);
+impl Changes {
+    pub(crate) fn save(self, host: &mut dyn HostApi) -> Result<(), String> {
+        self.0.save(host, &self.1)
     }
-    if !cmd.eq_ignore_ascii_case(COMMAND) {
-        return false;
-    }
-    let fonts = Font::choices(host);
-    let Some(catalog) = Catalog::load(host, &fonts) else {
-        host.push_error(
-            "Не удалось прочитать стили отметок. Данные в чертеже сохранены без изменений.",
-        );
-        return true;
-    };
-    host.start_interactive(Box::new(Editor {
-        tab: host.tab_id(),
-        catalog,
-        fonts,
-    }));
-    true
 }
-
 impl Editor {
+    pub(crate) fn new(host: &dyn HostApi) -> Result<Self, String> {
+        let fonts = Font::choices(host);
+        let catalog = Catalog::load(host, &fonts).ok_or(
+            "Не удалось прочитать стили отметок. Данные в чертеже сохранены без изменений.",
+        )?;
+        Ok(Self { catalog, fonts })
+    }
+    pub(crate) fn changes(&self, v: &Values) -> Result<Option<Changes>, &'static str> {
+        let (next, font) = self.parse(v)?;
+        let mut original = self.catalog.clone();
+        let style = &mut original.styles[original.active];
+        // Не записываем подстановку отсутствующего шрифта при правке только осей.
+        style.font = self.fonts[resolve_font(&self.fonts, &style.font).0]
+            .name
+            .clone();
+        Ok((next != original).then_some(Changes(next, font)))
+    }
     fn parse(&self, v: &Values) -> Result<(Catalog, Font), &'static str> {
         let (
             Some(V::Choice { index, .. }),
@@ -402,15 +388,8 @@ impl Editor {
     }
 }
 
-impl InteractiveCommand for Editor {
-    fn prompt(&self) -> String {
-        "Выберите или создайте стиль отметок".into()
-    }
-    fn on_point(&mut self, _: Pt) -> CommandStep {
-        CommandStep::Cancel
-    }
-
-    fn modal_dialog(&self) -> Option<DialogDef> {
+impl Editor {
+    pub(crate) fn controls(&self, previous: &Values, hint: &str) -> Vec<C> {
         let style = &self.catalog.styles[self.catalog.active];
         let mut options = self
             .catalog
@@ -419,46 +398,72 @@ impl InteractiveCommand for Editor {
             .map(|s| s.name.clone())
             .collect::<Vec<_>>();
         options.push(NEW.into());
-        let dialog = DialogDef::new(TITLE)
-            .width(500.)
-            .submit_label("Применить")
-            .cancel_label("Отмена")
-            .with_control(C::Choice {
+        let mut fields = vec![
+            C::Choice {
                 id: "style".into(),
                 label: "Стиль отметок".into(),
                 options,
                 default_index: self.catalog.active,
-            })
-            .with_control(C::Text {
+            },
+            C::Text {
                 id: "name".into(),
                 label: "Имя стиля".into(),
                 default: style.name.clone(),
-            })
-            .with_control(C::Number {
+            },
+            C::Number {
                 id: "height".into(),
                 label: "Высота текста, мм".into(),
                 default: style.height,
                 min: Some(0.01),
                 max: Some(1000.),
                 step: None,
-            })
-            .with_control(Font::control(&self.fonts, &style.font))
-            .with_control(digits_control(style.digits))
-            .with_control(C::Number {
+            },
+            Font::control(&self.fonts, &style.font),
+            digits_control(style.digits),
+            C::Number {
                 id: "rise".into(),
                 label: "Высота полки, мм".into(),
                 default: style.rise,
                 min: Some(0.01),
                 max: Some(1000.),
                 step: None,
-            });
-        Some(crate::form::checked(
-            dialog,
-            resolve_font(&self.fonts, &style.font).1,
-        ))
+            },
+            C::Label {
+                id: hint.into(),
+                text: resolve_font(&self.fonts, &style.font).1.into(),
+                align_h: None,
+            },
+        ];
+        for field in &mut fields {
+            match field {
+                C::Number { id, default, .. } => {
+                    if let Some(V::Number(n)) = previous.get(id) {
+                        *default = *n
+                    }
+                }
+                C::Text { id, default, .. } => {
+                    if let Some(V::Text(s)) = previous.get(id) {
+                        *default = s.clone()
+                    }
+                }
+                C::Choice {
+                    id, default_index, ..
+                } => {
+                    if let Some(V::Choice { index, .. }) = previous.get(id) {
+                        *default_index = *index
+                    }
+                }
+                C::Label { id, text, .. } => {
+                    if let Some(V::Text(s)) = previous.get(id) {
+                        *text = s.clone()
+                    }
+                }
+                _ => {}
+            }
+        }
+        fields
     }
-
-    fn on_dialog_action(&mut self, e: DialogEvent) -> Reply {
+    pub(crate) fn action(&self, e: DialogEvent, hint_id: &str) -> Reply {
         if e.control_id == "style" && e.action == "change" {
             let Some(V::Choice { index, .. }) = e.value else {
                 return Reply::None;
@@ -488,20 +493,10 @@ impl InteractiveCommand for Editor {
             } else {
                 values.insert("name".into(), V::Text(String::new()));
             }
-            values.insert(crate::form::HINT.into(), V::Text(hint.into()));
+            values.insert(hint_id.into(), V::Text(hint.into()));
             return Reply::UpdateValues(values);
         }
-        crate::form::validate(e, |v| self.parse(&v))
-    }
-
-    fn on_dialog_response(&mut self, r: DialogResponse) -> CommandStep {
-        if let DialogResponse::Submitted(v) = r {
-            if let Ok(pending) = self.parse(&v) {
-                PENDING.lock().unwrap().insert(self.tab, pending);
-                return CommandStep::Dispatch(SAVE.into());
-            }
-        }
-        CommandStep::Cancel
+        Reply::None
     }
 }
 

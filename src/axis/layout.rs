@@ -5,32 +5,88 @@ use ocs_plugin_api::host::{
 };
 use serde_json::{json, Value};
 
-fn offset(p: Pt, d: Pt, k: f64) -> Pt {
+pub(super) fn offset(p: Pt, d: Pt, k: f64) -> Pt {
     [p[0] + d[0] * k, p[1] + d[1] * k, 0.]
 }
-fn delta(a: Pt, b: Pt) -> Pt {
+pub(super) fn delta(a: Pt, b: Pt) -> Pt {
     [b[0] - a[0], b[1] - a[1], 0.]
 }
-fn norm(d: Pt) -> f64 {
+pub(super) fn norm(d: Pt) -> f64 {
     d[0].hypot(d[1])
 }
-fn unit(d: Pt) -> Pt {
+pub(super) fn unit(d: Pt) -> Pt {
     offset([0.; 3], d, 1. / norm(d))
 }
-fn dot(a: Pt, b: Pt) -> f64 {
+pub(super) fn dot(a: Pt, b: Pt) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
-fn normal(d: Pt) -> Pt {
+pub(super) fn normal(d: Pt) -> Pt {
     [-d[1], d[0], 0.]
 }
 
-struct Tip {
-    root: Pt,
-    dir: Pt,
-    bend: Pt,
-    center: Pt,
-    tangent: Pt,
-    outer: Pt,
+pub(super) fn rotate(d: Pt, a: f64) -> Pt {
+    let (s, c) = a.sin_cos();
+    [c * d[0] - s * d[1], s * d[0] + c * d[1], 0.]
+}
+pub(super) fn angle(d: Pt) -> f64 {
+    d[1].atan2(d[0])
+}
+pub(super) fn radial(a: f64) -> Pt {
+    [a.cos(), a.sin(), 0.]
+}
+impl Axis {
+    pub(super) fn sweep(&self) -> f64 {
+        4. * self.bulge.atan()
+    }
+    pub(super) fn center(&self) -> Pt {
+        let [a, b] = self.points;
+        let chord = delta(a, b);
+        offset(
+            offset(a, chord, 0.5),
+            normal(chord),
+            (1. / self.bulge - self.bulge) * 0.25,
+        )
+    }
+    pub(super) fn arc_radius(&self) -> f64 {
+        norm(delta(self.center(), self.points[0]))
+    }
+    pub(super) fn resize_arc(&mut self, r: f64) -> Option<()> {
+        if self.bulge == 0. || !(1e-6..=1e12).contains(&r) {
+            return None;
+        }
+        let c = self.center();
+        self.points = self.points.map(|p| offset(c, unit(delta(c, p)), r));
+        Some(())
+    }
+    pub(super) fn set_sweep(&mut self, a: f64) -> Option<()> {
+        if self.bulge == 0. || !(1e-8..std::f64::consts::TAU - 1e-8).contains(&a.abs()) {
+            return None;
+        }
+        let c = self.center();
+        self.points[1] = offset(c, rotate(delta(c, self.points[0]), a), 1.);
+        self.bulge = (a / 4.).tan();
+        Some(())
+    }
+    pub(super) fn concentric(&self, p: Pt) -> Option<Self> {
+        let c = self.center();
+        let r = dot(delta(c, p), unit(delta(c, self.points[1])));
+        if (r - self.arc_radius()).abs() < 1e-7 {
+            return None;
+        }
+        let mut m = self.clone();
+        m.resize_arc(r)?;
+        m.validate().ok()?;
+        Some(m)
+    }
+}
+
+pub(super) struct Tip {
+    pub(super) root: Pt,
+    pub(super) dir: Pt,
+    pub(super) bend: Pt,
+    pub(super) center: Pt,
+    pub(super) tangent: Pt,
+    pub(super) outer: Pt,
     marked: bool,
 }
 impl Tip {
@@ -55,11 +111,14 @@ impl Tip {
 }
 
 impl Axis {
-    fn tip(&self, i: usize) -> Tip {
+    pub(super) fn tip(&self, i: usize) -> Tip {
         let e = &self.ends[i];
         let k = self.factor();
         let root = self.points[i];
-        let dir = unit(delta(self.points[1 - i], root));
+        let dir = rotate(
+            unit(delta(self.points[1 - i], root)),
+            self.sweep() * if i == 0 { -0.5 } else { 0.5 },
+        );
         let bend = offset(root, dir, e.extension * k);
         // Излом в файле задаёт проекцию от сгиба до центра марки.
         let (s, c) = e.angle.sin_cos();
@@ -123,28 +182,44 @@ impl Axis {
     pub(super) fn wires(&self) -> Vec<PreviewWire> {
         let mut wires = vec![];
         let [a, b] = self.points;
-        let len = norm(delta(a, b));
-        let d = unit(delta(a, b));
+        let sweep = self.sweep();
         let k = if self.annotative { self.paper } else { 1. };
-        // Концевые штрихи симметричны. Ограничиваем число сегментов на больших пролётах.
+        let chord = delta(a, b);
+        let len = if self.bulge == 0. {
+            norm(chord)
+        } else {
+            self.arc_radius() * sweep.abs()
+        };
+        let mut segment = |lo: f64, hi: f64| {
+            if self.bulge == 0. {
+                wires.push(PreviewWire::line(
+                    offset(a, chord, lo / len),
+                    offset(a, chord, hi / len),
+                    None,
+                ));
+            } else {
+                let center = self.center();
+                let start = angle(delta(center, a));
+                let (l, h) = if sweep > 0. { (lo, hi) } else { (hi, lo) };
+                wires.push(PreviewWire::Arc {
+                    center,
+                    radius: self.arc_radius(),
+                    start_angle_rad: start + sweep * l / len,
+                    end_angle_rad: start + sweep * h / len,
+                    color: None,
+                });
+            }
+        };
         let count = (len / (24. * k)).floor().min(120.) as usize;
         let mut start = 0.;
         let mut stop = (len - count as f64 * 24. * k) * 0.5 + 10. * k;
         for _ in 0..count {
-            wires.push(PreviewWire::line(
-                offset(a, d, start),
-                offset(a, d, stop),
-                None,
-            ));
-            wires.push(PreviewWire::line(
-                offset(a, d, stop + 1.5 * k),
-                offset(a, d, stop + 2.5 * k),
-                None,
-            ));
+            segment(start, stop);
+            segment(stop + 1.5 * k, stop + 2.5 * k);
             start = stop + 4. * k;
             stop += 24. * k;
         }
-        wires.push(PreviewWire::line(offset(a, d, start), b, None));
+        segment(start, len);
         for tip in [self.tip(0), self.tip(1)] {
             for [a, b] in tip.lines() {
                 wires.push(PreviewWire::line(a, b, None));
@@ -202,18 +277,38 @@ impl Axis {
                 add(2, t.outer, t.bend, None, PluginGripShape::Circle);
             }
         }
+        if self.bulge != 0. {
+            let center = self.center();
+            grips.push(PluginGripBased {
+                grip: PluginGrip {
+                    grip_id: 36,
+                    point: center,
+                    anchor: Some(self.handle),
+                    axis: None,
+                    xy_plane: true,
+                    shape: PluginGripShape::Square,
+                },
+                drafting_base: Some(center),
+            });
+        }
         host.set_plugin_grips_based(crate::MANIFEST.id, grips)
     }
     pub(crate) fn accepts(&self, e: &CustomGripEvent) -> bool {
         e.anchor == Some(self.handle)
-            && (30..36).contains(&e.grip_id)
+            && ((30..36).contains(&e.grip_id) || (self.bulge != 0. && e.grip_id == 36))
             && (self.both || !matches!(e.grip_id, 31 | 32))
     }
-    fn drag(&self, id: u64, p: Pt) -> Option<Self> {
+    pub(super) fn drag(&self, id: u64, p: Pt) -> Option<Self> {
         if !valid(p) {
             return None;
         }
         let mut next = self.clone();
+        if id == 36 && self.bulge != 0. {
+            let motion = delta(self.center(), p);
+            next.points = self.points.map(|q| offset(q, motion, 1.));
+            next.validate().ok()?;
+            return Some(next);
+        }
         let i = (id.checked_sub(30)? / 3) as usize;
         let e = next.ends.get_mut(i)?;
         let t = self.tip(i);

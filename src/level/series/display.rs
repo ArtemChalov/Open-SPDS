@@ -246,6 +246,8 @@ impl Job {
                     owners.insert(h, mark.graphics(Some(page.rev)));
                 } else if let Some(axis) = crate::axis::read(&doc, e) {
                     owners.insert(h, axis.graphics(Some(page.rev)));
+                } else if let Some(grid) = crate::axis::grid::read(&doc, e) {
+                    owners.insert(h, grid.graphics(Some(page.rev)));
                 }
             }
         }

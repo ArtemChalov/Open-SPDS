@@ -1,3 +1,4 @@
+use super::layout::*;
 use super::*;
 use ocs_plugin_api::{
     dialog::{
@@ -21,6 +22,9 @@ static PENDING: LazyLock<Mutex<HashMap<u64, Pending>>> = LazyLock::new(Default::
 enum Step {
     First,
     Second(Pt),
+    Center,
+    Start(Pt),
+    End(Pt, Pt),
     Offset { first: String, index: usize },
 }
 struct Draw {
@@ -43,15 +47,19 @@ fn start(host: &mut dyn HostApi, axis: Axis, step: Step) {
 }
 pub(crate) fn edit(host: &mut dyn HostApi, h: Handle) -> bool {
     let Some(axis) = load(host, h) else {
-        return false;
+        return grid::edit(host, h);
     };
     start(host, axis, Step::First);
     true
 }
 pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
-    if cmd.eq_ignore_ascii_case(crate::AXIS) {
+    if grid::dispatch(host, cmd) {
+        return true;
+    }
+    let arc = cmd.eq_ignore_ascii_case("SPDS_ARC_AXIS");
+    if arc || cmd.eq_ignore_ascii_case(crate::AXIS) {
         match fresh(host) {
-            Ok(axis) => start(host, axis, Step::First),
+            Ok(axis) => start(host, axis, if arc { Step::Center } else { Step::First }),
             Err(e) => host.push_error(&e),
         }
         return true;
@@ -116,6 +124,28 @@ impl Draw {
         m.points = match self.step {
             Step::First => [p, [p[0], p[1] - 40. * m.factor(), 0.]],
             Step::Second(a) => [a, p],
+            Step::Center => return None,
+            Step::Start(c) => {
+                if norm(delta(c, p)) < 1e-6 {
+                    return None;
+                }
+                m.bulge = (std::f64::consts::FRAC_PI_2 / 4.).tan();
+                [p, offset(c, normal(delta(c, p)), 1.)]
+            }
+            Step::End(c, a) => {
+                let dir = delta(c, p);
+                if norm(dir) < 1e-8 {
+                    return None;
+                }
+                let r = delta(c, a);
+                let sweep = (angle(dir) - angle(r)).rem_euclid(std::f64::consts::TAU);
+                if !(1e-8..std::f64::consts::TAU - 1e-8).contains(&sweep) {
+                    return None;
+                }
+                m.bulge = (sweep * 0.25).tan();
+                [a, offset(c, unit(dir), norm(r))]
+            }
+            Step::Offset { .. } if m.bulge != 0. => return m.concentric(p),
             Step::Offset { .. } => {
                 let [a, b] = m.points;
                 if (b[0] - p[0]).hypot(b[1] - p[1]) < 1e-8 {
@@ -134,7 +164,11 @@ impl InteractiveCommand for Draw {
             return None;
         }
         let title = if self.axis.handle == Handle::NULL {
-            TITLE
+            if matches!(self.step, Step::Center) {
+                "Дуговая ось"
+            } else {
+                TITLE
+            }
         } else {
             "Изменить маркер оси"
         };
@@ -193,6 +227,9 @@ impl InteractiveCommand for Draw {
     }
     fn prompt(&self) -> String {
         match self.step {
+            Step::Center => "Укажите центр дуговой оси",
+            Step::Start(_) => "Укажите начало дуги (радиус и направление)",
+            Step::End(..) => "Укажите направление конца дуги против часовой стрелки",
             Step::First => "Укажите первую точку оси",
             Step::Second(_) => "Укажите вторую точку со стороны марки",
             Step::Offset { .. } => "Укажите отступ следующей оси или нажмите Enter для завершения",
@@ -201,15 +238,25 @@ impl InteractiveCommand for Draw {
     }
     fn drafting_base(&self) -> Option<Pt> {
         match self.step {
-            Step::First => None,
+            Step::First | Step::Center => None,
+            Step::Start(c) | Step::End(c, _) => Some(c),
             Step::Second(a) => Some(a),
             Step::Offset { .. } => Some(self.axis.points[1]),
         }
     }
     fn on_cursor_move(&mut self, p: Pt) -> Vec<PreviewWire> {
+        if let Step::Start(c) = self.step {
+            return vec![PreviewWire::line(c, p, None)];
+        }
         self.at(p).map(|m| m.wires()).unwrap_or_default()
     }
     fn on_point(&mut self, p: Pt) -> CommandStep {
+        if matches!(self.step, Step::Center) {
+            if valid(p) {
+                self.step = Step::Start(p);
+            }
+            return CommandStep::NeedPoint;
+        }
         let Some(m) = self.at(p) else {
             return CommandStep::NeedPoint;
         };
@@ -218,7 +265,14 @@ impl InteractiveCommand for Draw {
                 self.step = Step::Second(p);
                 CommandStep::NeedPoint
             }
-            Step::Second(_) => self.finish(Pending::Create(m, self.axis.name.clone(), 1)),
+            Step::Center => CommandStep::NeedPoint,
+            Step::Start(c) => {
+                self.step = Step::End(*c, p);
+                CommandStep::NeedPoint
+            }
+            Step::End(..) | Step::Second(_) => {
+                self.finish(Pending::Create(m, self.axis.name.clone(), 1))
+            }
             Step::Offset { first, index } => {
                 self.finish(Pending::Create(m, first.clone(), index + 1))
             }
@@ -228,11 +282,12 @@ impl InteractiveCommand for Draw {
         CommandStep::Done
     }
     fn on_undo_step(&mut self) -> Option<CommandStep> {
-        if matches!(self.step, Step::Second(_)) {
-            self.step = Step::First;
-            Some(CommandStep::NeedPoint)
-        } else {
-            None
-        }
+        self.step = match self.step {
+            Step::Start(_) => Step::Center,
+            Step::End(c, _) => Step::Start(c),
+            Step::Second(_) => Step::First,
+            _ => return None,
+        };
+        Some(CommandStep::NeedPoint)
     }
 }

@@ -203,8 +203,10 @@ pub(super) fn used(doc: &CadDocument) -> Result<HashSet<String>, String> {
     let mut result = HashSet::new();
     for obj in doc.objects.values() {
         if let ObjectType::XRecord(r) = obj {
-            if r.name.eq_ignore_ascii_case(KEY) {
+            if r.name.eq_ignore_ascii_case(KEY) || r.name.eq_ignore_ascii_case(ARC) {
                 result.insert(get(record(r).ok_or(BAD)?, "si")?.to_owned());
+            } else if grid::is_grid(&r.name) {
+                result.extend(grid::used(record(r).ok_or(BAD)?)?);
             }
         }
     }
@@ -248,19 +250,18 @@ pub(super) fn save(
             if let Some(mut axis) = read(doc, e) {
                 if let Some(&radius) = radii.get(id(&axis.style)) {
                     axis.radius = radius;
-                    affected.push(axis);
+                    affected.push((axis.handle.value(), axis.graphics(None)));
+                }
+            } else if let Some(mut g) = grid::read(doc, e) {
+                if g.restyle(&radii) {
+                    affected.push((g.handle.value(), g.graphics(None)));
                 }
             }
         }
     }
     let result = source::write(host, "Стили осей", records, &[]);
     if result.is_ok() && !affected.is_empty() {
-        crate::level::series::display::publish_written(
-            host,
-            affected
-                .iter()
-                .map(|m| (m.handle.value(), m.graphics(None))),
-        );
+        crate::level::series::display::publish_written(host, affected.into_iter());
     }
     result
 }

@@ -506,6 +506,7 @@ struct Selection {
     marks: Vec<Mark>,
     sources: Vec<series::Mark>,
     axes: Vec<crate::axis::Axis>,
+    grids: Vec<crate::axis::grid::Grid>,
     plans: Vec<plan::net::Plan>,
     rows: Vec<Section>,
 }
@@ -541,9 +542,17 @@ impl Selection {
         };
         let mut sources = vec![];
         let mut axes = vec![];
+        let mut grids = vec![];
         let mut plans = vec![];
         if !originals.is_empty() {
             if series::source::enabled(host) {
+                grids = originals
+                    .iter()
+                    .filter_map(|&h| crate::axis::grid::load(host, h))
+                    .collect();
+                if !grids.is_empty() {
+                    rows.push(crate::axis::grid::section(&grids));
+                }
                 axes = originals
                     .iter()
                     .filter_map(|&h| crate::axis::load(host, h))
@@ -626,7 +635,7 @@ impl Selection {
                     }
                 }
                 rows.push(section);
-            } else if plans.is_empty() && axes.is_empty() {
+            } else if plans.is_empty() && axes.is_empty() && grids.is_empty() {
                 let list = crate::graphics::net_properties(host, &originals);
                 if !list.is_empty() {
                     rows.push(net_section(&list, &[], true));
@@ -639,6 +648,7 @@ impl Selection {
             sources,
             plans,
             axes,
+            grids,
             marks,
             rows,
         })
@@ -666,6 +676,9 @@ impl Selection {
             return Err(STALE.into());
         }
         let fonts = Font::choices(host);
+        if section == "axis_grid" {
+            return crate::axis::grid::edit_property(host, &self.grids, field, value);
+        }
         if section == "axis_source" {
             return crate::axis::edit_property(host, &self.axes, field, value, &fonts);
         }

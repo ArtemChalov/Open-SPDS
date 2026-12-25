@@ -1,9 +1,9 @@
 [plugin]
 id = "local.spds"
 name = "Open SPDS"
-version = "0.2.22-beta"
+version = "0.2.24-beta"
 library = "spds.dll"
-description = "Прямые оси, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio"
+description = "Прямые и дуговые оси, массивы осей, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio"
 
 [opencad]
 api_version = 100

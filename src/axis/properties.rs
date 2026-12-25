@@ -53,6 +53,16 @@ pub(crate) fn section(doc: &CadDocument, axes: &[Axis], fonts: &[Font]) -> Secti
             axes.iter().map(|m| Value::Number(get(m))),
         ));
     };
+    if axes.iter().all(|a| a.bulge != 0.) {
+        add("arc_radius", "Радиус дуги", 1e-6, 1e12, Axis::arc_radius);
+        add(
+            "sweep",
+            "Угол дуги, °",
+            -359.99999,
+            359.99999,
+            |m| m.sweep().to_degrees(),
+        );
+    }
     add("height", "Высота текста", 0.01, 1000., |m| {
         m.height
     });
@@ -104,6 +114,8 @@ impl Axis {
             ("style", Value::Text(s)) => {
                 m.font = fonts.iter().find(|f| &f.name == s).ok_or(INVALID)?.clone()
             }
+            ("arc_radius", Value::Number(r)) => m.resize_arc(*r).ok_or(INVALID)?,
+            ("sweep", Value::Number(a)) => m.set_sweep(a.to_radians()).ok_or(INVALID)?,
             ("height", Value::Number(n)) => m.height = *n,
             ("scale", Value::Number(n)) => m.scale = *n,
             ("bf", Value::Number(n)) => m.ends[0].extension = *n,

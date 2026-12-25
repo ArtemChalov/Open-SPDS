@@ -61,7 +61,7 @@ def check(proc, tmp):
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
     assert list(spds) == ["Draw", "Modify", "Оси", "Отметки уровня", "Стили"], list(spds)
-    assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS"]]
+    assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     assert list(map(entries, spds["Отметки уровня"])) == [
         ["SPDS_LEVEL"], ["SPDS_LEVEL_PLAN"], ["SPDS_LEVEL_BASE"], ["SPDS_LEVEL_ALIGN"]
     ]
@@ -118,8 +118,17 @@ def check(proc, tmp):
         if name not in ("LINE", "MOVE"):
             assert press(name)["command"]["name"] == name, name
             command("cancel")
-    assert press("SPDS_AXIS")["plugin_dialog"]["values"]["mark"]
-    action("plugin_dialog", "cancel")
+    action("keytips", "show")
+    press("SPDS_AXES")
+    assert tips()["open"] == "SPDS_AXES"
+    press("SPDS_AXES")
+    action("keytips", "hide")
+    for cmd in ["SPDS_AXIS","SPDS_ARC_AXIS"]:
+        assert command("start",cmd=cmd)["plugin_dialog"]["values"]["mark"]
+        action("plugin_dialog","cancel")
+    for cmd in ["SPDS_GRID","SPDS_POLAR_GRID"]:
+        assert press(cmd)["plugin_dialog"]["values"]["numbers"]
+        action("plugin_dialog","cancel")
     assert line() == moved
     command("start", cmd="SPDS_LEVEL_OPEN")
     for x, y in [(0, 0), (30, 0), (30, 10), (100, 1500), (20, 1500), (20, 1510)]:

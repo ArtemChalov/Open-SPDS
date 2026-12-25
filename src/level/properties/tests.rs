@@ -809,3 +809,57 @@ fn axis_styles_palette_assigns_only_different_styles() {
         );
     }
 }
+
+#[test]
+#[ignore = "Две дуги и два массива в SPDS_AXIS_ARRAY"]
+fn grid_and_arc_palette_writes_are_scoped() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_AXIS_ARRAY").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let mut palette = Palette::default();
+    let mut grids = vec![];
+    let mut arcs = vec![];
+    for entity in h.doc.model_space_entities() {
+        if crate::axis::grid::read(&h.doc, entity).is_some() {
+            grids.push(entity.common().handle);
+        }
+        if crate::axis::read(&h.doc, entity).is_some() {
+            arcs.push(entity.common().handle);
+        }
+    }
+    assert_eq!((grids.len(), arcs.len()), (2, 2));
+    h.select(&mut palette, &grids);
+    assert_eq!(h.rows.len(), 1);
+    assert_eq!(h.rows[0].id, "axis_grid");
+    h.edit(&mut palette, "dod", Value::Number(12.5));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.requests.len(), 1);
+    let request = &h.requests[0];
+    assert!(request.undo.is_some());
+    assert_eq!(request.items.len(), 2);
+    for item in &request.items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        let update = &data["update"];
+        assert!(update.get("shape").is_none());
+        let record = update["records"][0]["entries"][0]["value"]
+            .as_str()
+            .unwrap();
+        assert!(record.contains("!doa20!dod12.5!"));
+    }
+    h.select(&mut palette, &arcs);
+    assert_eq!(h.rows[0].id, "axis_source");
+    h.edit(&mut palette, "arc_radius", Value::Number(5000.));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.requests.len(), 2);
+    for item in &h.requests[1].items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        assert_eq!(data["update"]["records"][0]["name"], "spds.net.axisarc");
+        assert!(data["update"].get("shape").is_some());
+    }
+    h.edit(&mut palette, "sweep", Value::Number(360.));
+    assert_eq!(h.errors.len(), 1);
+    assert_eq!(h.requests.len(), 2);
+}

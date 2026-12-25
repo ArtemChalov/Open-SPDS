@@ -4,7 +4,7 @@
 
 ```powershell
 $env:SPDS_OCS_EXE = 'C:\OpenCADStudio\OpenCADStudio.exe'
-foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
+foreach ($name in 'native_ribbon','compatibility','axis','axis_arrays','axis_styles','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
     python -X utf8 "tests/$name.py"
     if ($LASTEXITCODE) { throw $name }
 }
@@ -13,6 +13,7 @@ foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_al
 - `native_ribbon` сверяет состав пяти панелей и команды редактора, проверяет построение, перенос, отмену и повтор.
 - `compatibility` создаёт четыре вида осей, сохраняет чертёж в DWG и повторно открывает файл.
 - `axis` проверяет создание серии, выбор, правку, ручки и вывод осей на печать.
+- `axis_arrays` проверяет дуги, таблицы массивов, ручки, выбор, копирование и печать. Для прямоугольной сетки тест также меняет выступ средней оси, проверяет соседние марки и другую группу, отменяет и повторяет правку, затем открывает сохранённый DWG. [Сравнение с образцами](axes.md).
 - `axis_styles` проверяет обе вкладки общего редактора, сохранение черновиков, отмену, выбор стиля и назначение по умолчанию.
 - Сценарии `level_*` проверяют выравнивание, ручки, команду MOVE, стили, масштаб и сохранение отметок на разрезе и плане.
 
@@ -23,6 +24,9 @@ foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_al
 | Переменная | Эталон | Сценарии в tests |
 | --- | --- | --- |
 | `SPDS_AXIS_SAMPLE` | Четыре прямые оси с марками 1, 2, 3 и А | axis |
+| `SPDS_AXIS_ARRAY` | Две концентрические дуги, прямоугольная сетка 3 × 4 и полярная 3 × 3 | axis_arrays и тесты Rust |
+| `SPDS_GRID_RETURNED` | DWG с изменением шага лучей с 45° и 45° на 30° и 60° | axis_arrays, необязательно |
+| `SPDS_GRID_INDEX` | DWG с индексом и общим размером цифровых осей | axis_arrays, необязательно |
 | `SPDS_AXIS_STYLES` | Пользовательский стиль и пятая ось | axis_styles |
 | `SPDS_AXIS_RETURNED` | DWG с изменённым радиусом марок осей | Тест Rust |
 | `SPDS_PLAN_SIX` | Шесть отметок на плане | level_plan_display |
@@ -33,4 +37,4 @@ foreach ($name in 'native_ribbon','compatibility','axis','axis_styles','level_al
 | `SPDS_PLAN_SAMPLE` | 3 отметки в рамке | level_plan93 |
 | `SPDS_PLAN_VARIANTS` | Рамка, подчёркивание и текст | level_plan93 |
 
-Например, для проверки плана задайте обе переменные для плана и выполните `python -X utf8 tests/level_plan93.py`. Дополнительные тесты Rust с контрольными DWG запускаются через `cargo test --release --locked -- --ignored`. Для них нужны `SPDS_NET_SAMPLE`, `SPDS_PLAN_SAMPLE`, `SPDS_PLAN_VARIANTS` и три переменные `SPDS_AXIS_*` из таблицы.
+Например, для проверки плана задайте обе переменные для плана и выполните `python -X utf8 tests/level_plan93.py`. Дополнительные тесты Rust с контрольными DWG запускаются через `cargo test --release --locked -- --ignored`. Для них нужны `SPDS_NET_SAMPLE`, `SPDS_PLAN_SAMPLE`, `SPDS_PLAN_VARIANTS` и четыре переменные `SPDS_AXIS_*` из таблицы.

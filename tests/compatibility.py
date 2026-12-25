@@ -52,20 +52,20 @@ def check(proc, tmp):
     command("input", kind="enter")
     scenarios = [
         ("SPDS_ARC_AXIS", [], [(40, 260), (62, 260), (40, 282)]),
-        ("SPDS_GRID", ["dx=2*30", "dy=30"], [(100, 256)]),
-        ("SPDS_POLAR_GRID", ["radius=24", "dy=16;16"], [(210, 243)]),
+        ("SPDS_GRID", [], [(100, 256)]),
+        ("SPDS_POLAR_GRID", [], [(210, 243)]),
     ]
     for cmd, fields, points in scenarios:
         dialog(cmd, *fields)
         for x, y in points:
             point(x, y)
 
+        if cmd == "SPDS_ARC_AXIS":
+            command("input", kind="enter")
+
     def verify():
-        refs = send("query", type="INSERT")["entities"]
-        assert len(refs) == 3, refs
-        for cmd, _, _ in scenarios:
-            assert any(r["block"].startswith(cmd + "_") for r in refs), cmd
-        assert len(send("query", type="LWPOLYLINE")["entities"]) == 1
+        assert not send("query", type="INSERT")["entities"]
+        assert len(send("query", type="LWPOLYLINE")["entities"]) == 4
         print("Single, arc, rectangular and polar axes OK")
 
     verify()

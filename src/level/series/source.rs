@@ -49,6 +49,7 @@ use crate::level::plan::net::Plan;
 
 pub(crate) enum Written<'a> {
     Axis(&'a crate::axis::Axis),
+    Grid(&'a crate::axis::grid::Grid),
     Section(&'a Mark),
     Plan(&'a Plan),
 }
@@ -99,6 +100,7 @@ pub(crate) fn write(
             let handle = info["handle"].as_str()?;
             match mark {
                 Written::Axis(m) => m.written(handle),
+                Written::Grid(m) => m.written(handle),
                 Written::Section(m) => display::written(m, handle),
                 Written::Plan(m) => m.written(handle),
             }

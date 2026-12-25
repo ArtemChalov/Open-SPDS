@@ -22,7 +22,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые оси, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -169,7 +169,10 @@ fn release_ribbon_has_only_tested_commands() {
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
     assert_eq!(groups.len(), 3);
     let expected = [
-        ("Оси", vec![AXIS]),
+        (
+            "Оси",
+            vec![AXIS, "SPDS_ARC_AXIS", "SPDS_GRID", "SPDS_POLAR_GRID"],
+        ),
         (
             "Отметки уровня",
             vec![
@@ -186,12 +189,16 @@ fn release_ribbon_has_only_tested_commands() {
         let actual: Vec<_> = group
             .tools
             .iter()
-            .map(|item| {
-                let (RibbonItem::LargeTool(t) | RibbonItem::LabeledTool(t)) = item else {
-                    panic!("Лишнее меню")
-                };
-                assert!(matches!(&t.event, ModuleEvent::Command(cmd) if cmd == t.id));
-                t.id
+            .flat_map(|item| match item {
+                RibbonItem::LargeTool(t) | RibbonItem::LabeledTool(t) | RibbonItem::Tool(t) => {
+                    assert!(matches!(&t.event, ModuleEvent::Command(cmd) if cmd == t.id));
+                    vec![t.id]
+                }
+                RibbonItem::LargeDropdown { items, default, .. } => {
+                    assert_eq!(*default, AXIS);
+                    items.iter().map(|t| t.0).collect()
+                }
+                _ => panic!("Лишнее меню"),
             })
             .collect();
         assert_eq!(actual, ids);

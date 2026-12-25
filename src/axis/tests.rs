@@ -5,6 +5,7 @@ fn axis() -> Axis {
     Axis {
         handle: Handle::NULL,
         points: [[0.; 3], [8000., 0., 0.]],
+        bulge: 0.,
         name: "А".into(),
         both: true,
         ends: [
@@ -173,4 +174,32 @@ fn assigning_changes_style_reference_and_retains_marker_rotation() {
     assert!(raw.contains("|ef6|"));
     assert!(raw.contains("|mae0.25|"));
     assert!(raw.ends_with("|extraX"));
+}
+
+#[test]
+fn arc_tangents_wrap_and_signed_sweeps() {
+    let mut m = axis();
+    m.bulge = (std::f64::consts::PI / 8.).tan();
+    m.points = [[6000., 0., 0.], [0., 6000., 0.]];
+    let near = |p, q| assert!(layout::norm(layout::delta(p, q)) < 1e-7, "{p:?} {q:?}");
+    near(m.center(), [0.; 3]);
+    near(m.tip(1).center, [-2500., 6000., 0.]);
+    near(m.tip(0).center, [6000., -1000., 0.]);
+    near(
+        m.concentric([925., 3500., 0.]).unwrap().points[0],
+        [3500., 0., 0.],
+    );
+    assert!(m.concentric([0., -10., 0.]).is_none());
+    m.set_sweep(270_f64.to_radians()).unwrap();
+    near(m.points[1], [0., -6000., 0.]);
+    near(m.tip(1).center, [2500., -6000., 0.]);
+    m.resize_arc(4000.).unwrap();
+    m.set_sweep(-90_f64.to_radians()).unwrap();
+    near(m.tip(1).center, [-2500., -4000., 0.]);
+    assert!(m.set_sweep(0.).is_none());
+    assert!(m.set_sweep(std::f64::consts::TAU).is_none());
+    m.raw = m.encode(697).unwrap();
+    let mut n = m.clone();
+    n.ends[1].extension = 17.;
+    assert_eq!(m.changed_record(&n, None).unwrap(), n.encode(697).unwrap());
 }

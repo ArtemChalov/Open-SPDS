@@ -50,7 +50,17 @@ pub fn groups() -> Vec<RibbonGroup> {
     let panels = [
         RibbonGroup {
             title: "Оси",
-            tools: vec![RibbonItem::LargeTool(button(Axis.item()))],
+            tools: vec![
+                RibbonItem::LargeDropdown {
+                    id: "SPDS_AXES".into(),
+                    label: "Ось",
+                    icon: Axis.item().2,
+                    items: vec![Axis.item(), ArcAxis.item()],
+                    default: AXIS,
+                },
+                RibbonItem::Tool(button(Grid.item())),
+                RibbonItem::Tool(button(Polar.item())),
+            ],
         },
         RibbonGroup {
             title: "Отметки уровня",

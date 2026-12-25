@@ -1,0 +1,9 @@
+Значки штатных инструментов Open CAD Studio
+
+SVG в этом каталоге взяты без изменений из assets/icons проекта
+Open CAD Studio, выпуск v2026.52, разработчики Open CAD Studio.
+https://github.com/HakanSeven12/OpenCADStudio/tree/v2026.52/assets/icons
+
+Текст лицензии GNU General Public License v3.0 находится в файле LICENSE.
+В Open SPDS значки встроены в библиотеку spds.dll.
+Папку со значками копировать в plugins не требуется.

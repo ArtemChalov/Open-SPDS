@@ -1,0 +1,15 @@
+/.build/
+/target/
+/dist/
+__pycache__/
+*.pyc
+*.dwg
+*.dxf
+*.bak
+*.zip
+*.log
+*.dll
+*.exe
+.env*
+.vscode/
+.idea/

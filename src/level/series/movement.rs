@@ -4,26 +4,35 @@ use super::*;
 use ocs_plugin_api::host::HostNotification as N;
 use std::sync::{Arc, OnceLock};
 
-pub(super) type Baseline = Arc<OnceLock<Arc<Snapshot>>>;
+pub(crate) type Baseline = Arc<OnceLock<Arc<Snapshot>>>;
 
 #[derive(Default)]
 pub(super) struct Tracker {
     baseline: HashMap<u64, Baseline>,
-    before: HashMap<u64, Arc<Snapshot>>,
+    before: HashMap<u64, (String, Arc<Snapshot>)>,
+    last: HashMap<u64, LastMove>,
 }
 
-#[derive(Default)]
-pub(super) struct Snapshot {
+struct LastMove {
+    handles: Vec<Handle>,
+    history: crate::sign::AnchorHistory,
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct Snapshot {
     native: HashMap<Handle, Mark>,
+    signs: crate::sign::Anchors,
+    copy_slope: Option<bool>,
     blocks: HashMap<Handle, Mark>,
 }
 
 impl Snapshot {
-    pub(super) fn read(doc: &ocs_plugin_api::host::Document) -> Self {
+    pub(crate) fn read(doc: &ocs_plugin_api::host::Document) -> Self {
         let mut snapshot = Self::default();
         for entity in doc.model_space_entities() {
             match entity {
                 E::LwPolyline(p) if p.common.extended_data.get_record("SPDS.NET").is_some() => {
+                    snapshot.signs.collect(doc, entity);
                     if let Some(mark) = source::from_document(doc, p.common.handle) {
                         snapshot.native.insert(mark.handle, mark);
                     }
@@ -39,13 +48,21 @@ impl Snapshot {
         snapshot
     }
 
+    pub(crate) fn for_selection(doc: &ocs_plugin_api::host::Document, ids: &[Handle]) -> Self {
+        let mut snapshot = Self::read(doc);
+        snapshot.copy_slope = Some(snapshot.signs.needs_copy(ids));
+        snapshot
+    }
+
     fn apply(
         &self,
         host: &mut dyn HostApi,
         tab_id: u64,
         version: u64,
         modified: Option<&[Handle]>,
-    ) -> Result<(), String> {
+        command: &str,
+        added: &[Handle],
+    ) -> Result<Option<crate::sign::AnchorHistory>, String> {
         let mut moved = Vec::new();
         let mut blocks = Vec::new();
         let visit = |h: Handle| {
@@ -65,15 +82,35 @@ impl Snapshot {
                 }
             }
         };
-        if let Some(handles) = modified {
-            handles.iter().copied().for_each(visit);
-        } else {
-            self.native
-                .keys()
-                .chain(self.blocks.keys())
-                .copied()
-                .for_each(visit);
+        if command == "MOVE" {
+            if let Some(handles) = modified {
+                handles.iter().copied().for_each(visit);
+            } else {
+                self.native
+                    .keys()
+                    .chain(self.blocks.keys())
+                    .copied()
+                    .for_each(visit);
+            }
         }
+        let signs = if self.signs.is_empty() {
+            vec![]
+        } else {
+            let all;
+            let ids = if command == "COPY" {
+                added
+            } else if let Some(changed) = modified {
+                changed
+            } else {
+                all = host
+                    .document()
+                    .model_space_entities()
+                    .map(|e| e.common().handle)
+                    .collect::<Vec<_>>();
+                &all
+            };
+            self.signs.transformed(host, ids, command == "COPY")?
+        };
         let changes = recompute(&self.native, moved);
         // Старые INSERT хранят только Y нуля. Без X базы нельзя надёжно
         // отличить соседние серии, поэтому обновляем лишь выбранные блоки.
@@ -95,19 +132,35 @@ impl Snapshot {
             }
             updates.push(now.prepare(host, &next)?);
         }
-        if changes.is_empty() && updates.is_empty() {
-            return Ok(());
+        if changes.is_empty() && updates.is_empty() && signs.is_empty() {
+            return Ok(Default::default());
         }
-        host.begin_undo_group_joining(TITLE, tab_id, version);
-        let result = source::update(host, &changes).and_then(|_| {
-            if updates.is_empty() {
-                Ok(())
+        let history = if command == "COPY" {
+            None
+        } else {
+            modified
+                .and_then(|ids| crate::sign::AnchorHistory::capture(host, &self.signs, ids, &signs))
+        };
+        host.begin_undo_group_joining(
+            if signs.is_empty() {
+                TITLE
             } else {
-                crate::level::properties::apply(host, updates)
-            }
-        });
+                "Обозначения"
+            },
+            tab_id,
+            version,
+        );
+        let result = source::update(host, &changes)
+            .and_then(|_| crate::sign::apply_anchors(host, &signs))
+            .and_then(|_| {
+                if updates.is_empty() {
+                    Ok(())
+                } else {
+                    crate::level::properties::apply(host, updates)
+                }
+            });
         host.end_undo_group();
-        result
+        result.map(|_| history)
     }
 }
 
@@ -122,22 +175,41 @@ impl Tracker {
         slot
     }
 
-    pub(super) fn notify(&mut self, host: &mut dyn HostApi, event: &N) {
+    pub(super) fn notify(
+        &mut self,
+        host: &mut dyn HostApi,
+        event: &N,
+        selected: Option<&Baseline>,
+    ) {
         match event {
             N::CommandStateChanged {
                 tab_id,
                 command: Some(name),
             } => {
                 self.before.remove(tab_id);
-                if host.tab_id() == *tab_id && name.eq_ignore_ascii_case("MOVE") {
-                    let marks = self
-                        .baseline
-                        .get(tab_id)
+                let cmd = name.to_ascii_uppercase();
+                if !matches!(cmd.as_str(), "MOVE" | "ROTATE") {
+                    self.last.remove(tab_id);
+                }
+                if host.tab_id() == *tab_id && matches!(cmd.as_str(), "MOVE" | "ROTATE" | "COPY") {
+                    // При Undo и быстром начале следующей команды фоновая
+                    // перерисовка может ещё идти. Снимок для палитры
+                    // сделан до показа свойств и до перемещения вершин.
+                    let marks = selected
                         .and_then(|b| b.get())
+                        .or_else(|| self.baseline.get(tab_id).and_then(|b| b.get()))
                         .cloned()
                         .unwrap_or_else(|| Arc::new(Snapshot::read(host.document())));
-                    if !marks.native.is_empty() || !marks.blocks.is_empty() {
-                        self.before.insert(*tab_id, marks);
+                    // Ко времени доставки события COPY текущим выделением
+                    // уже может быть копия. Проверяем набор, для которого
+                    // показаны свойства, без повторного GetSelection.
+                    if cmd == "COPY" && marks.copy_slope == Some(false) {
+                        return;
+                    }
+                    if !marks.signs.is_empty()
+                        || cmd == "MOVE" && (!marks.native.is_empty() || !marks.blocks.is_empty())
+                    {
+                        self.before.insert(*tab_id, (cmd, marks));
                     }
                 }
             }
@@ -151,32 +223,65 @@ impl Tracker {
                 deleted,
                 ..
             } => {
-                if modified.is_empty()
-                    && !*full_refresh_required
-                    && added.is_empty()
-                    && deleted.is_empty()
+                // Обновление графики (в частности, после Undo) тоже присылает
+                // пустую дельту с full_refresh_required. У неё другая версия,
+                // объединять с ней результат следующей команды нельзя.
+                if modified.is_empty() && added.is_empty() && deleted.is_empty() {
+                    return;
+                }
+                let Some((cmd, before)) = self.before.remove(tab_id) else {
+                    if !added.is_empty()
+                        || !deleted.is_empty()
+                        || self
+                            .last
+                            .get(tab_id)
+                            .is_some_and(|last| modified.iter().any(|h| !last.handles.contains(h)))
+                    {
+                        self.last.remove(tab_id);
+                    }
+                    return;
+                };
+                if host.tab_id() != *tab_id
+                    || (!added.is_empty() && cmd != "COPY")
+                    || !deleted.is_empty()
                 {
                     return;
                 }
-                let Some(before) = self.before.remove(tab_id) else {
-                    return;
-                };
-                if host.tab_id() != *tab_id || !added.is_empty() || !deleted.is_empty() {
-                    return;
+                let mut before = before;
+                if let Some(anchors) = self
+                    .last
+                    .remove(tab_id)
+                    .filter(|last| !*full_refresh_required && *modified == last.handles)
+                    .and_then(|last| last.history.recover(host))
+                {
+                    Arc::make_mut(&mut before).signs = anchors;
                 }
                 let result = before.apply(
                     host,
                     *tab_id,
                     *version,
                     (!*full_refresh_required).then_some(modified.as_slice()),
+                    &cmd,
+                    added,
                 );
-                if let Err(e) = result {
-                    host.push_error(&format!(
-                        "Не удалось пересчитать отметки после перемещения. {e}"
-                    ))
+                match result {
+                    Ok(Some(history)) => {
+                        self.last.insert(
+                            *tab_id,
+                            LastMove {
+                                history,
+                                handles: modified.clone(),
+                            },
+                        );
+                    }
+                    Err(e) => host.push_error(&format!(
+                        "Не удалось обновить оформление после изменения. {e}"
+                    )),
+                    _ => {}
                 }
             }
             N::DocumentTabClosed { tab_id } | N::DocumentOpened { tab_id } => {
+                self.last.remove(tab_id);
                 self.baseline.remove(tab_id);
                 self.before.remove(tab_id);
             }

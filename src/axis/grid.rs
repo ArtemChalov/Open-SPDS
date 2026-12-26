@@ -16,7 +16,7 @@ pub(crate) use properties::{edit_property, section};
 const RECT: &str = "spds.net.axislinegrid";
 const POLAR: &str = "spds.net.axisarcgrid";
 const INVALID_GRID: &str = "Проверьте шаги осей, марки и параметры массива.";
-const LIMIT:&str="Оформление массива превышает лимит графики API 102. Уменьшите число осей или отключите размеры.";
+const LIMIT:&str="Оформление массива превышает лимит графики API 103. Уменьшите число осей или отключите размеры.";
 const FAMILIES: [&str; 2] = ["spdsnetalgvg", "spdsnetalghg"];
 fn title(polar: bool) -> &'static str {
     if polar {

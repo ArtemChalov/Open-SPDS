@@ -17,6 +17,7 @@ pub(crate) enum Selected {
     Axis(crate::axis::Axis),
     Grid(crate::axis::grid::Grid),
     Leader(crate::leader::Leader),
+    Sign(crate::sign::Sign),
     PlanNet(crate::level::plan::net::Plan),
     Level(crate::level::series::Mark),
 }
@@ -26,8 +27,8 @@ impl Selected {
         // Дешёвая проверка до запроса полного снимка чертежа.
         let i = match host.entities_batch(&[handle]).ok()?.pop()?? {
             E::Insert(i) => i,
-            E::LwPolyline(p)
-                if p.common.extended_data.get_record("SPDS.NET").is_some()
+            e @ (E::LwPolyline(_) | E::Circle(_))
+                if e.common().extended_data.get_record("SPDS.NET").is_some()
                     && crate::level::series::source::enabled(host) =>
             {
                 return crate::level::series::source::load(host, handle)
@@ -36,6 +37,7 @@ impl Selected {
                     .or_else(|| crate::axis::load(host, handle).map(Self::Axis))
                     .or_else(|| crate::axis::grid::load(host, handle).map(Self::Grid))
                     .or_else(|| crate::leader::load(host, handle).map(Self::Leader))
+                    .or_else(|| crate::sign::load(host, handle).map(Self::Sign))
             }
             _ => return None,
         };
@@ -55,6 +57,7 @@ impl Selected {
             Self::Axis(m) => m.grip_points(),
             Self::Grid(m) => m.grip_points(),
             Self::Leader(m) => m.grip_points(),
+            Self::Sign(m) => m.grip_points(),
         }
     }
     fn accepts(&self, event: &CustomGripEvent) -> bool {
@@ -65,6 +68,7 @@ impl Selected {
             Self::Axis(m) => m.accepts(event),
             Self::Grid(m) => m.accepts(event),
             Self::Leader(m) => m.accepts(event),
+            Self::Sign(m) => m.accepts(event),
         }
     }
 }
@@ -168,6 +172,7 @@ impl Grips {
                 Selected::Axis(m) => m.commit(host, &event),
                 Selected::Grid(m) => m.commit(host, &event),
                 Selected::Leader(m) => m.commit(host, &event),
+                Selected::Sign(m) => m.commit(host, &event),
             };
             if let Err(e) = result {
                 host.push_error(&e)
@@ -183,6 +188,7 @@ impl Grips {
             Selected::Axis(m) => m.preview(&event),
             Selected::Grid(m) => m.preview(&event),
             Selected::Leader(m) => m.preview(&event),
+            Selected::Sign(m) => m.preview(&event),
         };
         CustomGripResponse {
             preview,

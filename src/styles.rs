@@ -19,19 +19,21 @@ use std::{
 pub(crate) const COMMAND: &str = "SPDS_STYLE";
 const SAVE: &str = "SPDS_STYLE_APPLY";
 const TABS: &str = "style_page";
-const LABELS: [&str; 5] = [
+const LABELS: [&str; 6] = [
     "Стили осей",
     "Стиль отметок",
     "Массив координационных осей",
     "Массив полярных осей",
     "Выноски",
+    "Обозначения",
 ];
-const HINTS: [&str; 5] = [
+const HINTS: [&str; 6] = [
     form::HINT,
     LEVEL_HINT,
     "rect_hint",
     "polar_hint",
     "lead_hint",
+    "sign_hint",
 ];
 const LEVEL_HINT: &str = "level_hint";
 static PENDING: LazyLock<Mutex<HashMap<u64, Changes>>> = LazyLock::new(Default::default);
@@ -156,6 +158,10 @@ impl Editor {
             Ok(axes) => axes.leader_page(&mut form),
             Err(e) => message("lead_hint", e),
         });
+        pages.push(match &self.axes {
+            Ok(axes) => axes.sign_page(&mut form),
+            Err(e) => message("sign_hint", e),
+        });
         form.title = "Редактор стилей".into();
         form.width(820.)
             .submit_label("ОК")
@@ -224,6 +230,13 @@ impl InteractiveCommand for Editor {
             return match axes.leader_action(&e) {
                 Ok(Some(r)) => r,
                 Ok(None) => Reply::ReplaceDialog(Box::new(self.dialog(4, &e.current_values))),
+                Err((page, err)) => page_error(page, err),
+            };
+        }
+        if e.control_id.starts_with("sign_") {
+            return match axes.sign_action(&e) {
+                Ok(Some(r)) => r,
+                Ok(None) => Reply::ReplaceDialog(Box::new(self.dialog(5, &e.current_values))),
                 Err((page, err)) => page_error(page, err),
             };
         }

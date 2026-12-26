@@ -1,6 +1,8 @@
 # First SVG plot with asynchronous plugin graphics
 
-This diagnostic uses OpenCADStudio 2026.52 at [66a6ea7](https://github.com/HakanSeven12/OpenCADStudio/commit/66a6ea7ef589772f7602a15c89427801c8c79af9) on Windows x64, Plugin API 102 and Open SPDS 0.3.1-dev. The sample drawing is generated locally by [the leaders test](../leaders.py). No external DWG is needed.
+With API 103 at [b75466b](https://github.com/HakanSeven12/OpenCADStudio/commit/b75466b8c794cff0af0844c1b8f0ad4b878b92b6), the script also runs `wait-open` and `wait-oops`. It requires the editor to support `plugin_wait` and checks `settled` after a quiet interval of 250 ms with a 5000 ms timeout. A quiet interval can end before the first publication. The archived results below predate these two cases.
+
+The original diagnostic used OpenCADStudio 2026.52 at [66a6ea7](https://github.com/HakanSeven12/OpenCADStudio/commit/66a6ea7ef589772f7602a15c89427801c8c79af9) on Windows x64, Plugin API 102 and Open SPDS 0.3.1-dev. The sample drawing is generated locally by [the leaders test](../leaders.py). No external DWG is needed.
 
 From the Open-SPDS repository root with Rust, Python 3 and a matching OpenCADStudio build, run the following in PowerShell. Use a new output directory.
 
@@ -10,7 +12,7 @@ $env:SPDS_OCS_EXE = 'C:\OpenCADStudio\OpenCADStudio.exe'
 python -X utf8 tests/repro/oops_svg.py "$env:TEMP\ocs-svg-$([guid]::NewGuid())" 10
 ```
 
-Each row comes from a new `--serve` process and a temporary profile. The test opens a generated DWG containing seven leaders, reads the owner handles and, except in `open`, erases three, saves, undoes, saves, redoes, saves and runs OOPS. It then exports a fixed window to SVG. The script records the first export even if it is incomplete. In each process it also checks the seven original handles, runs the plugin command `SPDS_REGEN` and plots the same window as a control. The equality column compares the sorted SVG text, including duplicates.
+Each row comes from a new `--serve` process and a temporary profile. The test opens a generated DWG containing seven leaders, reads the owner handles and, except in `open` and `wait-open`, erases three, saves, undoes, saves, redoes, saves and runs OOPS. It then exports a fixed window to SVG. The script records the first export even if it is incomplete. In each process it also checks the seven original handles, runs the plugin command `SPDS_REGEN` and plots the same window as a control. The equality column compares the sorted SVG text, including duplicates.
 
 | Mode | Difference in sequence | First export with all 14 labels |
 | --- | --- | ---: |

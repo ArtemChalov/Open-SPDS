@@ -153,6 +153,17 @@ impl Font {
         .unwrap_or_default()
     }
 
+    pub(crate) fn has_glyph(&self, ch: char) -> bool {
+        Self::face_id(&self.file_name())
+            .and_then(|id| {
+                FONTS.with_face_data(id, |data, idx| {
+                    ttf_parser::Face::parse(data, idx)
+                        .is_ok_and(|face| face.glyph_index(ch).is_some())
+                })
+            })
+            .unwrap_or(false)
+    }
+
     fn file_name(&self) -> String {
         self.face
             .rsplit(['\\', '/'])

@@ -143,7 +143,7 @@ impl Axis {
         self.graphics_with_arc_limit(rev, 96)
     }
     pub(super) fn graphics_with_arc_limit(&self, rev: Option<u64>, max_arcs: usize) -> Value {
-        // API 102 допускает единственный paper_anchor на весь объект.
+        // API 103 допускает единственный paper_anchor на весь объект.
         // Оба конца вычисляем в модели при текущем масштабе аннотаций.
         let mut parts = vec![];
         for tip in [self.tip(0), self.tip(1)] {

@@ -122,6 +122,114 @@ pub fn groups() -> Vec<RibbonGroup> {
             ],
         },
         RibbonGroup {
+            title: "Обозначения",
+            tools: vec![
+                RibbonItem::LargeTool(button((
+                    "SPDS_NODE",
+                    "Обоз.\nузла",
+                    glyph!(
+                        "M2 12h20M12 5v4M10 15h4l-4 4h4",
+                        "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0"
+                    ),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_SLOPE",
+                    "Обозначение уклона",
+                    glyph!("M2 20 22 10M12 15V4h10", "M2 12l7-7v7z"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_END_MARK",
+                    "Конечный маркер",
+                    glyph!("M4 17 20 7", "M4 17l2-5m-2 5 5 1M20 7l-6-1m6 1-2 5"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_FRAGMENT",
+                    "Обозначение фрагмента",
+                    glyph!("M2 19v-4h20v4", "M2 13q0-3 4-3h4l2-3 2 3h4q4 0 4 3M9 3h6"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_CHANGE",
+                    "Маркер изменения",
+                    glyph!("M12 12 4 21M12 6v3m5-3v3", "M9 3h13l-4 9H5zM4 17v4h4"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_MARKER",
+                    "Позиционный маркер",
+                    glyph!(
+                        "M10 10l3-2v8m-3 0h6",
+                        "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"
+                    ),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_RANGE",
+                    "Диапазон распределения",
+                    glyph!(
+                        "M2 12h6m8 0h6M2 7v10M22 7v10",
+                        "M8 12a4 4 0 1 1 8 0 4 4 0 1 1-8 0M5 10l-3 2 3 2M19 10l3 2-3 2"
+                    ),
+                ))),
+                RibbonItem::Dropdown {
+                    id: "SPDS_ROOM_MENU".into(),
+                    icon: (
+                        "SPDS_ROOM",
+                        "Обозначение помещения по точкам контура",
+                        glyph!(
+                            "M2 2h20v20H2zM6 18h12",
+                            "M7 9a4 4 0 1 1 8 0 4 4 0 1 1-8 0M11 8v2"
+                        ),
+                    )
+                        .2,
+                    items: vec![
+                        (
+                            "SPDS_ROOM",
+                            "Обозначение помещения по точкам контура",
+                            glyph!(
+                                "M2 2h20v20H2zM6 18h12",
+                                "M7 9a4 4 0 1 1 8 0 4 4 0 1 1-8 0M11 8v2"
+                            ),
+                        ),
+                        (
+                            "SPDS_ROOM_POINT",
+                            "Обозначение помещения по внутренней точке",
+                            glyph!("M2 2h20v20H2z", "M7 6l12 6-5 1 2 4-3 1-2-4-3 3z"),
+                        ),
+                    ],
+                    default: "SPDS_ROOM",
+                },
+                RibbonItem::Dropdown {
+                    id: "SPDS_HOLE_MENU".into(),
+                    icon: (
+                        "SPDS_HOLE",
+                        "Заливка отверстий",
+                        glyph!(
+                            "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3v18",
+                            "M14 5v5h5m-3-3v1M5 14h5v5m-3-3h1"
+                        ),
+                    )
+                        .2,
+                    items: vec![
+                        (
+                            "SPDS_HOLE",
+                            "Заливка отверстий",
+                            glyph!(
+                                "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3v18",
+                                "M14 5v5h5m-3-3v1M5 14h5v5m-3-3h1"
+                            ),
+                        ),
+                        (
+                            "SPDS_HOLE_CIRCLE",
+                            "Заливка отверстий на окружности",
+                            glyph!(
+                                "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M5 12h14M12 5v14",
+                                "M12 5a7 7 0 0 1 7 7M12 19a7 7 0 0 1-7-7M15 8v2h2M7 14h2v2"
+                            ),
+                        ),
+                    ],
+                    default: "SPDS_HOLE",
+                },
+            ],
+        },
+        RibbonGroup {
             title: "Стили",
             tools: vec![RibbonItem::LargeTool(button((
                 styles::COMMAND,

@@ -31,6 +31,7 @@ pub(crate) struct Editor {
     draft: Catalog,
     selected: usize,
     leaders: crate::leader::styles::Editor,
+    signs: crate::sign::styles::Editor,
     used: HashSet<String>,
     fonts: Vec<String>,
     layers: Vec<String>,
@@ -122,6 +123,7 @@ impl Editor {
         }
         Ok(Self {
             leaders: crate::leader::styles::Editor::new(host),
+            signs: crate::sign::styles::Editor::new(host),
             grids: [false, true]
                 .map(|polar| grid::styles::editor::Editor::new(doc, polar, &before)),
             draft: before.clone(),
@@ -341,6 +343,7 @@ impl Editor {
     }
     fn sync_grids(&mut self, v: &Values) -> Result<(), (usize, String)> {
         self.leaders.sync(v).map_err(|err| (4, err))?;
+        self.signs.sync(v).map_err(|err| (5, err))?;
         for (i, result) in self.grids.iter_mut().enumerate() {
             if let Ok(grid) = result {
                 grid.sync(v, &self.draft).map_err(|e| (i + 2, e))?;
@@ -357,6 +360,7 @@ impl Editor {
             pairs.push((g.before.clone(), g.draft.clone()))
         }
         pairs.extend(self.leaders.pairs());
+        pairs.extend(self.signs.pairs());
         Ok(pairs.iter().any(|(a, b)| a != b).then_some(Changes(pairs)))
     }
     pub(crate) fn leader_page(&self, d: &mut DialogDef) -> C {
@@ -373,6 +377,21 @@ impl Editor {
             .action(&e.control_id, v)
             .map(|update| update.map(Reply::UpdateValues))
             .map_err(|err| (4, err))
+    }
+    pub(crate) fn sign_page(&self, d: &mut DialogDef) -> C {
+        self.signs.controls(d)
+    }
+    pub(crate) fn sign_action(
+        &mut self,
+        e: &DialogEvent,
+    ) -> Result<Option<Reply>, (usize, String)> {
+        let v = &e.current_values;
+        self.draft.styles[self.selected] = self.parse(v).map_err(|err| (0, err))?;
+        self.sync_grids(v)?;
+        self.signs
+            .action(&e.control_id, v)
+            .map(|update| update.map(Reply::UpdateValues))
+            .map_err(|err| (5, err))
     }
     pub(crate) fn grid_action(
         &mut self,

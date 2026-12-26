@@ -104,7 +104,7 @@ impl Format {
 }
 
 pub(crate) mod display;
-mod movement;
+pub(crate) mod movement;
 pub(crate) mod net;
 pub(crate) mod source;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

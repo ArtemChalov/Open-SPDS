@@ -48,6 +48,7 @@ pub(crate) fn enabled(host: &mut dyn HostApi) -> bool {
 use crate::level::plan::net::Plan;
 
 pub(crate) enum Written<'a> {
+    Sign(&'a crate::sign::Sign),
     Leader(&'a crate::leader::Leader),
     Axis(&'a crate::axis::Axis),
     Grid(&'a crate::axis::grid::Grid),
@@ -100,6 +101,7 @@ pub(crate) fn write(
             let info: Value = serde_json::from_str(summary_json).ok()?;
             let handle = info["handle"].as_str()?;
             match mark {
+                Written::Sign(m) => m.written(handle),
                 Written::Leader(m) => m.written(handle),
                 Written::Axis(m) => m.written(handle),
                 Written::Grid(m) => m.written(handle),

@@ -989,3 +989,37 @@ fn seven_leaders_share_one_property_transaction() {
     assert_eq!(h.requests.len(), 1);
     assert!(!h.errors.is_empty());
 }
+
+#[test]
+#[ignore]
+fn signs_share_a_transaction_and_recheck_locked_layers() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_SIGNS").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let handles = h
+        .doc
+        .model_space_entities()
+        .filter(|e| crate::sign::read(&h.doc, e).is_some())
+        .map(|e| e.common().handle)
+        .collect::<Vec<_>>();
+    let mut palette = Palette::default();
+    h.select(&mut palette, &handles);
+    assert_eq!(h.rows[0].targets.len(), 12);
+    assert_eq!(h.rows[0].id, "signs");
+    h.edit(&mut palette, "us", Value::Number(1.5));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.groups, 1);
+    assert_eq!(h.requests.len(), 1);
+    assert_eq!(h.requests[0].items.len(), 12);
+    for item in &h.requests[0].items {
+        assert!(item.args_json.contains("|us1.5"))
+    }
+    h.select(&mut palette, &handles);
+    h.doc.layers.get_mut("0").unwrap().lock();
+    h.edit(&mut palette, "us", Value::Number(2.));
+    assert_eq!(h.requests.len(), 1);
+    assert!(!h.errors.is_empty())
+}

@@ -68,7 +68,7 @@ def trial(proc, tmp, fixture, out, mode, index):
     if mode == "warm":
         act("start", cmd="SPDS_REGEN")
         assert len(plot("before")) == 14
-    if mode != "open":
+    if mode not in ("open", "wait-open"):
         act("select", clear=True)
         act("select", handles=[handles[i] for i in (0, 3, 6)])
         act("start", cmd="ERASE")
@@ -79,7 +79,11 @@ def trial(proc, tmp, fixture, out, mode, index):
         act("redo")
         save("redo")
         act("run", cmd="OOPS")
-    if mode == "sleep":
+    if mode in ("wait-open", "wait-oops"):
+        barrier = send("plugin_wait", quiet_ms=250, timeout_ms=5000)
+        assert barrier["settled"], barrier
+        print("plugin_wait", barrier["waited_ms"], flush=True)
+    elif mode == "sleep":
         time.sleep(1.6)
     elif mode == "pump":
         for _ in range(12):
@@ -110,7 +114,7 @@ def main():
     with (out / "results.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("ocs", "mode", "trial", "owners", "first_text", "control_text", "equal"))
-        for mode in ("oops", "open", "warm", "pump", "regen", "sleep"):
+        for mode in ("oops", "open", "warm", "pump", "regen", "sleep", "wait-open", "wait-oops"):
             for index in range(1, trials + 1):
                 def check(proc, tmp):
                     result = trial(proc, tmp, fixture, out, mode, index)

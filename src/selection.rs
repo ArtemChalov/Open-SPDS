@@ -32,6 +32,7 @@ struct Ticket {
     revision: u64,
     count: u64,
     cancelled: AtomicBool,
+    geometry: series::movement::Baseline,
     ready: Mutex<Option<Selection>>,
 }
 
@@ -51,6 +52,20 @@ struct Job {
 }
 
 impl Observer {
+    pub(crate) fn geometry(&self, event: &N) -> Option<&series::movement::Baseline> {
+        let N::CommandStateChanged {
+            tab_id,
+            command: Some(_),
+        } = event
+        else {
+            return None;
+        };
+        self.tabs
+            .get(tab_id)
+            .filter(|t| t.current() && t.count > 0)
+            .map(|t| &t.geometry)
+    }
+
     // Пока редактор принимает новые строки, возможна первая правка.
     // Данные передаём обработчику без ожидания завершения всей задачи.
     pub(crate) fn collect(&self, tab: u64, properties: &mut Palette, grips: &mut Grips) {
@@ -113,6 +128,7 @@ impl Observer {
             revision,
             count,
             cancelled: AtomicBool::new(false),
+            geometry: Default::default(),
             ready: Mutex::new(None),
         });
         self.tabs.insert(tab, ticket.clone());
@@ -177,7 +193,7 @@ impl Job {
     }
     fn run(&self) -> Result<(), String> {
         let ticket = &self.ticket;
-        // API 102 убирает строки старой ревизии при смене выбора, но
+        // API 103 убирает строки старой ревизии при смене выбора, но
         // оставляет объявленные ручки. Пустой набор сбрасываем явно.
         if ticket.count == 0 {
             return self.grips(&[]);
@@ -201,6 +217,7 @@ impl Job {
                     i.block_name.starts_with(series::PREFIX)
                         || i.block_name.starts_with(plan::PREFIX)
                 }
+                E::Circle(p) => p.common.extended_data.get_record("SPDS.NET").is_some(),
                 E::LwPolyline(p) => p.common.extended_data.get_record("SPDS.NET").is_some(),
                 _ => false,
             });
@@ -214,6 +231,11 @@ impl Job {
             let Resp::Document(doc) = self.request(|| Req::DocumentSnapshot)? else {
                 return Err("Нет снимка для палитры".into());
             };
+            // Тот же документ нужен после команды для переноса подписей.
+            // Никаких повторных запросов к редактору здесь не требуется.
+            ticket.geometry.get_or_init(|| {
+                Arc::new(series::movement::Snapshot::for_selection(&doc, &handles))
+            });
             let query = OpRequest::new(1, OP_CATALOG, 1, "{}".into());
             let Resp::OpResult(answer) = self.request(|| Req::OpInvoke {
                 request: Box::new(query.clone()),
@@ -302,6 +324,7 @@ mod tests {
                 revision: 17,
                 count,
                 cancelled: AtomicBool::new(false),
+                geometry: Default::default(),
                 ready: Mutex::new(None),
             }),
             sender: Box::new(Script(Mutex::new(script.into()))),
@@ -313,6 +336,24 @@ mod tests {
     }
     fn clear(q: &Req) -> bool {
         matches!(q,Req::SetPluginGripsBased{grips} if grips.is_empty())
+    }
+
+    #[test]
+    fn move_uses_only_the_current_tabs_live_selection() {
+        let mut observer = Observer::default();
+        let active = job(1, vec![]);
+        observer.tabs.insert(active.tab, active.ticket.clone());
+        let start = |tab_id| N::CommandStateChanged {
+            tab_id,
+            command: Some("MOVE".to_owned()),
+        };
+        assert!(observer.geometry(&start(3)).is_none());
+        let geometry = observer.geometry(&start(2)).unwrap();
+        assert!(Arc::ptr_eq(geometry, &active.ticket.geometry));
+        active.ticket.cancel();
+        assert!(observer.geometry(&start(2)).is_none());
+        observer.tabs.insert(2, job(0, vec![]).ticket);
+        assert!(observer.geometry(&start(2)).is_none());
     }
 
     #[test]

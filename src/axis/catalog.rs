@@ -112,7 +112,11 @@ impl Catalog {
         let mut ids = HashSet::new();
         let mut names = HashSet::new();
         for s in &styles {
-            if get(s, "tp")? != ["", "1", "36", "37", "3", "4", "5", "6", "7", "8", "9"][slot]
+            if get(s, "tp")?
+                != match slot {
+                    1..=10 => ["", "1", "36", "37", "3", "4", "5", "6", "7", "8", "9"][slot],
+                    _ => crate::sign::by_slot(slot).ok_or(BAD)?.code(),
+                }
                 || !id(s).bytes().all(|c| c.is_ascii_digit())
                 || id(s).trim_start_matches('0').is_empty()
                 || !ids.insert(id(s))
@@ -123,7 +127,7 @@ impl Catalog {
             }
         }
         let current = match &defaults {
-            None => ["", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"][slot],
+            None => &slot.to_string(),
             Some(d) => d
                 .strip_prefix("defstyles|")
                 .and_then(|rest| rest.split('|').nth(slot - 1))
@@ -180,6 +184,15 @@ impl Catalog {
                 .collect(),
         }
     }
+    pub(crate) fn missing_defaults(&self) -> Option<DrawingChange> {
+        self.defaults.is_none().then(|| {
+            DrawingChange::Record(data_record(
+                DEFAULTS,
+                1,
+                RecordValue::Text(self.slots().join("|")),
+            ))
+        })
+    }
     pub fn record(&self) -> DrawingChange {
         let mut rec = ocs_plugin_api::drawing::DataRecord {
             name: key(self.slot).into(),
@@ -232,7 +245,10 @@ fn key(slot: usize) -> &'static str {
         1 => STYLE,
         2 => grid::style_key(false),
         3 => grid::style_key(true),
-        _ => crate::leader::KINDS[slot - 4].style_key(),
+        4..=10 => crate::leader::KINDS[slot - 4].style_key(),
+        _ => crate::sign::by_slot(slot)
+            .expect("registered style slot")
+            .style_key(),
     }
 }
 
@@ -260,6 +276,10 @@ pub(super) fn save(host: &mut dyn HostApi, pairs: &[(Catalog, Catalog)]) -> Resu
     let records = records(pairs)?;
     let mut used = used(doc)?;
     for (old, new) in pairs {
+        if old.slot > 10 {
+            crate::sign::styles::validate(doc, old, new)?;
+            continue;
+        }
         if old.slot > 3 {
             crate::leader::styles::validate(doc, old, new)?;
             continue;
@@ -317,6 +337,7 @@ pub(super) fn save(host: &mut dyn HostApi, pairs: &[(Catalog, Catalog)]) -> Resu
         }
     }
     affected.extend(crate::leader::styles::refresh(doc, pairs)?);
+    affected.extend(crate::sign::styles::refresh(doc, pairs)?);
     let result = source::write(host, "Стили чертежа", records, &[]);
     if result.is_ok() && !affected.is_empty() {
         crate::level::series::display::publish_written(host, affected.into_iter());

@@ -223,6 +223,8 @@ fn owner_graphics(
         Some(graphics(&mark, rev))
     } else if let Some(mark) = crate::level::plan::net::read(doc, e) {
         Some(mark.graphics(rev))
+    } else if let Some(sign) = crate::sign::read(doc, e) {
+        Some(sign.graphics(rev))
     } else if let Some(leader) = crate::leader::read(doc, e) {
         Some(leader.graphics(rev))
     } else if let Some(axis) = crate::axis::read(doc, e) {
@@ -232,8 +234,9 @@ fn owner_graphics(
     }
 }
 
-// В режиме --serve цикл редактора между строками stdin может стоять.
-// Команда заканчивается после подтверждения пакетов текущего документа.
+// При замене документа в одной вкладке дескриптор старого владельца
+// может достаться обычной линии. При полной ручной перерисовке заменяем
+// весь набор нашего плагина, включая больше не существующих владельцев.
 pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
     let doc = host.document();
     let items = doc
@@ -241,12 +244,19 @@ pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
         .filter_map(|e| Some((e.common().handle.value(), owner_graphics(doc, e, None)?)))
         .collect::<Vec<_>>();
     let mut owners = BTreeSet::new();
+    let cleared = send(
+        |req| host.op_invoke(req),
+        OP_GRAPHICS_CLEAR,
+        [(0, json!({"all":true}))],
+        &mut owners,
+    )?;
     if send(
         |req| host.op_invoke(req),
         OP_GRAPHICS_SET,
         items,
         &mut owners,
-    )? {
+    )? || cleared
+    {
         host.bump_geometry();
     }
     Ok(owners.len())
@@ -379,8 +389,13 @@ impl Display {
         self.schedule(host, host.tab_id(), None);
     }
 
-    pub(crate) fn notify(&mut self, host: &mut dyn HostApi, event: &N) {
-        self.movement.notify(host, event);
+    pub(crate) fn notify(
+        &mut self,
+        host: &mut dyn HostApi,
+        event: &N,
+        selected: Option<&super::movement::Baseline>,
+    ) {
+        self.movement.notify(host, event, selected);
         match event {
             N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => {
                 self.schedule(host, *tab_id, None)

@@ -508,6 +508,7 @@ pub(crate) struct Selection {
     axes: Vec<crate::axis::Axis>,
     grids: Vec<crate::axis::grid::Grid>,
     leaders: Vec<crate::leader::Leader>,
+    signs: Vec<crate::sign::Sign>,
     plans: Vec<plan::net::Plan>,
     pub(crate) rows: Vec<Section>,
 }
@@ -538,8 +539,8 @@ impl Selection {
         let mut originals = vec![];
         for h in &handles {
             match doc.get_entity(*h) {
-                Some(E::LwPolyline(p))
-                    if p.common.extended_data.get_record("SPDS.NET").is_some() =>
+                Some(p @ (E::LwPolyline(_) | E::Circle(_)))
+                    if p.common().extended_data.get_record("SPDS.NET").is_some() =>
                 {
                     originals.push(*h)
                 }
@@ -574,6 +575,7 @@ impl Selection {
         let mut axes = vec![];
         let mut grids = vec![];
         let mut leaders = vec![];
+        let mut signs = vec![];
         let mut plans = vec![];
         if !originals.is_empty() {
             if enabled {
@@ -583,6 +585,13 @@ impl Selection {
                     .collect();
                 if !leaders.is_empty() {
                     rows.push(crate::leader::section(doc, &leaders));
+                }
+                signs = originals
+                    .iter()
+                    .filter_map(|&h| crate::sign::read(doc, editable(h)?))
+                    .collect();
+                if !signs.is_empty() {
+                    rows.push(crate::sign::section(doc, &signs));
                 }
                 grids = originals
                     .iter()
@@ -669,7 +678,11 @@ impl Selection {
                     }
                 }
                 rows.push(section);
-            } else if plans.is_empty() && axes.is_empty() && grids.is_empty() && leaders.is_empty()
+            } else if plans.is_empty()
+                && axes.is_empty()
+                && grids.is_empty()
+                && leaders.is_empty()
+                && signs.is_empty()
             {
                 let list = crate::graphics::net_properties(doc, path, &originals);
                 if !list.is_empty() {
@@ -685,6 +698,7 @@ impl Selection {
             axes,
             grids,
             leaders,
+            signs,
             marks,
             rows,
         }
@@ -709,6 +723,7 @@ impl Selection {
             .or_else(|| self.axes.first().cloned().map(S::Axis))
             .or_else(|| self.grids.first().cloned().map(S::Grid))
             .or_else(|| self.leaders.first().cloned().map(S::Leader))
+            .or_else(|| self.signs.first().cloned().map(S::Sign))
     }
 
     pub(crate) fn grip_points(&self) -> Vec<ocs_plugin_api::host::PluginGripBased> {
@@ -739,6 +754,9 @@ impl Selection {
             return Err(STALE.into());
         }
         let fonts = Font::choices(host);
+        if section == "signs" {
+            return crate::sign::edit_property(host, &self.signs, field, value);
+        }
         if section == "leaders" {
             return crate::leader::edit_property(host, &self.leaders, field, value);
         }

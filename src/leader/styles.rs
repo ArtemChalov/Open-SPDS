@@ -55,7 +55,7 @@ pub(crate) fn refresh(
     let mut result = vec![];
     for (old, new) in pairs
         .iter()
-        .filter(|(a, b)| a.slot >= 4 && a.styles != b.styles)
+        .filter(|(a, b)| (4..=10).contains(&a.slot) && a.styles != b.styles)
     {
         for s in &new.styles {
             if !old

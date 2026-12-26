@@ -1,0 +1,463 @@
+use super::geometry::{crosses, Scene, Support};
+use super::*;
+use crate::{axis::editor::index, form};
+use ocs_plugin_api::{
+    dialog::{DialogActionResponse as Reply, DialogDef, DialogEvent, DialogResponse},
+    host::{CommandStep as Step, InteractiveCommand, PreviewWire},
+};
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    sync::{LazyLock, Mutex},
+};
+const APPLY: &str = "SPDS_SIGN_APPLY";
+struct Pending {
+    old: Option<Sign>,
+    items: Vec<Sign>,
+    support: Option<Support>,
+}
+static PENDING: LazyLock<Mutex<HashMap<u64, Pending>>> = LazyLock::new(Default::default);
+struct Draw {
+    tab: u64,
+    old: Option<Sign>,
+    m: Sign,
+    show: Cell<bool>,
+    cat: Catalog,
+    fonts: Vec<Font>,
+    points: Vec<P>,
+    scene: Scene,
+    inside: bool,
+    on_circle: bool,
+    closed: bool,
+    support: Option<Support>,
+    axis: Option<(P, P)>,
+    error: String,
+}
+fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Result<(), String> {
+    let doc = host.document();
+    let cat = k.catalog(doc)?;
+    let m = if let Some(o) = &old {
+        o.clone()
+    } else {
+        Sign::fresh(doc, k, cat.current())?
+    };
+    let inside = cmd == "SPDS_ROOM_POINT";
+    let on_circle = cmd == "SPDS_HOLE_CIRCLE";
+    let show = Cell::new(old.is_some() || matches!(k, Node | Marker | Change | Fragment));
+    let scene = if old.is_none() && (inside || on_circle || matches!(k, Slope | End | Range)) {
+        Scene::new(doc, k, inside)
+    } else {
+        Scene::default()
+    };
+    let draw = Draw {
+        tab: host.tab_id(),
+        m,
+        old,
+        show,
+        cat,
+        fonts: Font::for_doc(doc),
+        points: vec![],
+        scene,
+        inside,
+        on_circle,
+        closed: false,
+        support: None,
+        axis: None,
+        error: String::new(),
+    };
+    host.start_interactive(Box::new(draw));
+    Ok(())
+}
+pub(crate) fn edit(host: &mut dyn HostApi, h: Handle) -> bool {
+    let Some(m) = load(host, h) else { return false };
+    if let Err(e) = start(host, m.kind, Some(m), "") {
+        host.push_error(&e)
+    }
+    true
+}
+pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
+    let name = cmd.to_ascii_uppercase();
+    let cmd = name.as_str();
+    let result = if cmd == APPLY {
+        let Some(mut pending) = PENDING.lock().unwrap().remove(&host.tab_id()) else {
+            return true;
+        };
+        host.begin_undo_group(pending.items[0].kind.title());
+        let result = if let Some(old) = pending.old {
+            update(host, &[(old, pending.items.remove(0))])
+        } else {
+            create(host, &mut pending.items, pending.support)
+        };
+        host.end_undo_group();
+        result
+    } else if cmd == "SPDS_SIGN_EDIT" {
+        if let [h] = host.selection().as_slice() {
+            if edit(host, *h) {
+                return true;
+            }
+        }
+        Err("Выберите одно обозначение на разблокированном слое.".into())
+    } else if let Some(k) = match cmd {
+        "SPDS_ROOM_POINT" => Some(Room),
+        "SPDS_HOLE_CIRCLE" => Some(Hole),
+        _ => KINDS.into_iter().find(|k| k.cmd() == cmd),
+    } {
+        start(host, k, None, cmd)
+    } else {
+        return false;
+    };
+    if let Err(e) = result {
+        host.push_error(&e)
+    }
+    true
+}
+fn next_value(s: &str, n: usize) -> String {
+    let pre = s.trim_end_matches(|c: char| c.is_ascii_digit());
+    let suffix = &s[pre.len()..];
+    if let Ok(i) = suffix.parse::<u64>() {
+        if let Some(new) = i.checked_add(n as u64) {
+            return format!("{pre}{new:0width$}", width = suffix.len());
+        }
+    }
+    s.into()
+}
+impl Draw {
+    fn finish(&self, items: Vec<Sign>) -> Step {
+        PENDING.lock().unwrap().insert(
+            self.tab,
+            Pending {
+                items,
+                old: self.old.clone(),
+                support: self.support.clone(),
+            },
+        );
+        Step::Dispatch(APPLY.into())
+    }
+    fn at(&self, p: P) -> Result<Sign, String> {
+        let mut m = self.m.clone();
+        let pts = &self.points;
+        let path = match m.kind {
+            Node | Marker | Hole => {
+                let c = if self.on_circle {
+                    let (obj, c, u) = self
+                        .scene
+                        .pick(p, Hole, self.tolerance())
+                        .ok_or("Выберите окружность.")?;
+                    m.set("dm", 2. * u.len() / m.factor())?;
+                    m.handle = obj.handle;
+                    c
+                } else {
+                    p
+                };
+                if m.kind == Marker {
+                    m.set("tv", next_value(m.val("tv"), pts.len()))?
+                }
+                Path::new(vec![c, c + X], false)
+            }
+            Room if self.closed => Path::new(pts.clone(), true),
+            Room if self.inside => self.m.path.clone(),
+            Slope | End => self.m.path.clone(),
+            Range if pts.len() == 1 => {
+                let (c, u) = self.axis.ok_or(BAD)?;
+                let v = u.n().unit();
+                let a = (pts[0] - c).dot(v);
+                let b = (p - c).dot(v);
+                if b.abs() < 0.01 || (a - b).abs() < EPS {
+                    return Err("Граница совпала с опорой или первой границей.".into());
+                }
+                m.set("dr", v.ang().rem_euclid(TAU))?;
+                Path::new(vec![c + v * a, c, c + v * b], false)
+            }
+            Fragment if pts.len() == 2 => Path::new(pts.clone(), false),
+            Change if pts.len() == 1 => Path::new(vec![pts[0], m.revision_point(pts[0], p)], false),
+            _ => return Err(BAD.into()),
+        };
+        m.path = path;
+        if !m.path.valid() {
+            return Err(BAD.into());
+        }
+        m.resize();
+        m.place(p)?;
+        m.check()?;
+        Ok(m)
+    }
+    fn tolerance(&self) -> f64 {
+        (self.m.factor() * 1.5).clamp(0.001, 1e6)
+    }
+    fn close(&mut self) -> Result<Step, String> {
+        if self.points.len() < 3
+            || crosses(&self.points, self.points[0], true)
+            || geometry::signed_area(&self.points).abs() < EPS
+        {
+            return Err("Задайте непересекающийся контур ненулевой площади.".into());
+        }
+        self.closed = true;
+        Ok(Step::NeedPoint)
+    }
+    fn point(&mut self, p: P) -> Result<Step, String> {
+        let k = self.m.kind;
+        let n = self.points.len();
+        if self.support.is_none() && (matches!(k, Slope | End | Range) || self.on_circle) {
+            let (support, c, u) = self
+                .scene
+                .pick(p, k, self.tolerance())
+                .ok_or("Опора не найдена. Повторите выбор.")?;
+            if self.on_circle {
+                let m = self.at(p)?;
+                self.support = Some(support);
+                return Ok(self.finish(vec![m]));
+            }
+            if k == End {
+                self.m.path = support.path.clone();
+                self.show.set(true)
+            }
+            if k == Slope {
+                self.m.path = Path::new(vec![c, c + u], false)
+            }
+            self.axis = Some((c, u));
+            self.support = Some(support);
+            return Ok(Step::NeedPoint);
+        }
+        if k == Room && self.inside && self.m.path.pts.is_empty() {
+            self.m.path = self.scene.room(p).ok_or("Не найден замкнутый контур.")?;
+            return Ok(Step::NeedPoint);
+        }
+        if k == Room && !self.inside && !self.closed {
+            if n >= 3 && (p - self.points[0]).len() < EPS {
+                return self.close();
+            }
+            if self.points.contains(&p) || crosses(&self.points, p, false) || n >= 230 {
+                return Err("Проверьте контур помещения.".into());
+            }
+            self.points.push(p);
+            return Ok(Step::NeedPoint);
+        }
+        if k == Marker || k == Fragment && n < 2 || matches!(k, Change | Range) && n == 0 {
+            if self.points.contains(&p) {
+                return Err("Укажите другую точку.".into());
+            }
+            if k == Marker && n >= ocs_plugin_api::ops::MAX_OP_ITEMS - 1 {
+                return Err("Нажмите Enter и начните следующую серию.".into());
+            }
+            if k == Range {
+                let (c, u) = self.axis.ok_or(BAD)?;
+                if (p - c).dot(u.unit().n()).abs() < 0.01 {
+                    return Err("Граница совпала с опорой.".into());
+                }
+            }
+            self.points.push(p);
+            return Ok(Step::NeedPoint);
+        }
+        let m = self.at(p)?;
+        if k == Room {
+            self.m = m;
+            self.show.set(true);
+            Ok(Step::NeedPoint)
+        } else {
+            Ok(self.finish(vec![m]))
+        }
+    }
+}
+impl InteractiveCommand for Draw {
+    fn modal_dialog(&self) -> Option<DialogDef> {
+        self.show.replace(false).then(|| self.m.dialog(&self.cat))
+    }
+    fn on_dialog_action(&mut self, e: DialogEvent) -> Reply {
+        if self.m.kind == End {
+            if let Some(v) = fields::end_action(&e.control_id) {
+                return Reply::UpdateValues(v);
+            }
+        }
+        if e.control_id == "source_style" {
+            if let Ok(i) = index(&e.current_values, "source_style") {
+                if let Some(s) = self.cat.styles.get(i) {
+                    if let Ok(mut v) = self.m.restyle(s, &self.fonts) {
+                        v.insert(
+                            "source_style".into(),
+                            e.current_values["source_style"].clone(),
+                        );
+                        if let Ok(m) = self.m.parse(&v, &self.cat, &self.fonts) {
+                            v.extend(m.feedback())
+                        }
+                        return Reply::UpdateValues(v);
+                    }
+                }
+            }
+        }
+        if matches!(e.action.as_str(), "change" | "toggle") && matches!(self.m.kind, Room | Hole) {
+            if let Ok(m) = self.m.parse(&e.current_values, &self.cat, &self.fonts) {
+                return Reply::UpdateValues(m.feedback());
+            }
+        }
+        form::validate(e, |v| self.m.parse(&v, &self.cat, &self.fonts))
+    }
+    fn on_dialog_response(&mut self, r: DialogResponse) -> Step {
+        let DialogResponse::Submitted(v) = r else {
+            return Step::Cancel;
+        };
+        let Ok(m) = self.m.parse(&v, &self.cat, &self.fonts) else {
+            return Step::Cancel;
+        };
+        if self.old.is_some() || matches!(m.kind, Room | End) {
+            return self.finish(vec![m]);
+        }
+        self.m = m;
+        Step::NeedPoint
+    }
+    fn prompt(&self) -> String {
+        let n = self.points.len();
+        let s = match self.m.kind {
+            Node => "Укажите положение обозначения",
+            Marker => "Укажите точку вставки или Enter для завершения серии",
+            Hole if self.on_circle => "Выберите окружность для заливки",
+            Hole => "Укажите центр отверстия",
+            Slope if self.axis.is_none() => "Выберите линию",
+            End => "Выберите незамкнутую полилинию, отрезок или дугу",
+            Fragment if n == 0 => "Укажите первую точку",
+            Fragment if n == 1 => "Укажите вторую точку",
+            Fragment | Slope => "Укажите положение текста",
+            Room if self.inside && self.m.path.pts.is_empty() => {
+                "Укажите точку внутри контура помещения"
+            }
+            Room if self.closed || self.inside => "Укажите точку вставки маркера",
+            Room if n == 0 => "Укажите первую точку",
+            Room => "Укажите следующую точку или Enter для замыкания",
+            Change if n == 0 => "Укажите точку вставки",
+            Change => "Укажите положение обозначения",
+            Range if self.axis.is_none() => "Выберите объект",
+            Range if n == 0 => "Укажите первую границу",
+            Range => "Укажите вторую границу",
+        };
+        if self.error.is_empty() {
+            s.into()
+        } else {
+            format!("{} {s}", self.error)
+        }
+    }
+    fn drafting_base(&self) -> Option<[f64; 3]> {
+        self.points.last().map(|p| p.pt(0.))
+    }
+    fn on_cursor_move(&mut self, pt: [f64; 3]) -> Vec<PreviewWire> {
+        let p = P(pt[0], pt[1]);
+        let mut wires = vec![];
+        if self.m.kind == Marker {
+            for (i, &q) in self.points.iter().enumerate() {
+                if let Ok(mut item) = self.at(q) {
+                    let _ = item.set("tv", next_value(self.m.val("tv"), i));
+                    wires.extend(item.wires())
+                }
+            }
+        }
+        if let Ok(item) = self.at(p) {
+            wires.extend(item.wires())
+        } else if !self.points.is_empty() {
+            let mut v: Vec<_> = self.points.iter().map(|p| p.pt(0.)).collect();
+            v.push(pt);
+            wires.push(PreviewWire::new(v))
+        }
+        wires
+    }
+    fn on_point(&mut self, pt: [f64; 3]) -> Step {
+        self.error.clear();
+        if pt[2] != 0. || !pt.iter().all(|n| n.is_finite() && n.abs() < 1e14) {
+            self.error = "Нужна точка в плоскости XY.".into();
+            return Step::NeedPoint;
+        }
+        self.point(P(pt[0], pt[1])).unwrap_or_else(|e| {
+            self.error = e;
+            Step::NeedPoint
+        })
+    }
+    fn on_enter(&mut self) -> Step {
+        match self.m.kind {
+            Room if !self.closed && !self.inside && !self.points.is_empty() => {
+                self.close().unwrap_or_else(|e| {
+                    self.error = e;
+                    Step::NeedPoint
+                })
+            }
+            Marker if !self.points.is_empty() => {
+                let items = self
+                    .points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &p)| {
+                        let mut m = self.at(p)?;
+                        m.set("tv", next_value(self.m.val("tv"), i))?;
+                        Ok(m)
+                    })
+                    .collect::<Result<Vec<_>, String>>();
+                match items {
+                    Ok(v) => self.finish(v),
+                    Err(e) => {
+                        self.error = e;
+                        Step::NeedPoint
+                    }
+                }
+            }
+            _ => Step::Cancel,
+        }
+    }
+    fn on_undo_step(&mut self) -> Option<Step> {
+        self.error.clear();
+        if self.closed {
+            self.closed = false
+        } else if self.points.pop().is_none() {
+            if self.axis.is_none() && self.m.path.pts.is_empty() {
+                return None;
+            }
+            self.support = None;
+            self.axis = None;
+            self.m.path = Path::default();
+        }
+        Some(Step::NeedPoint)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn quadrant_toggle_refreshes_preview_before_submit() {
+    use ocs_plugin_api::dialog::DialogValue as V;
+    let doc = CadDocument::new();
+    let cat = Hole.catalog(&doc).unwrap();
+    let fonts = Font::for_doc(&doc);
+    let mut m = Sign::from_style(Hole, cat.current(), &fonts, 1.).unwrap();
+    m.path = Path::new(vec![P(0., 0.), P(5., 0.)], false);
+    let initial = m.feedback();
+    let mut values = m.restyle(cat.current(), &fonts).unwrap();
+    values.insert(
+        "source_style".into(),
+        V::Choice {
+            index: cat.active,
+            text: catalog::name(cat.current()).into(),
+        },
+    );
+    values.insert("q1".into(), V::Bool(true));
+    let mut draw = Draw {
+        tab: 1,
+        old: Some(m.clone()),
+        m,
+        cat,
+        fonts,
+        show: Cell::new(false),
+        points: vec![],
+        scene: Scene::default(),
+        inside: false,
+        on_circle: false,
+        closed: false,
+        support: None,
+        axis: None,
+        error: String::new(),
+    };
+    let reply = draw.on_dialog_action(DialogEvent {
+        control_id: "q1".into(),
+        action: "toggle".into(),
+        value: Some(V::Bool(true)),
+        current_values: values,
+    });
+    let Reply::UpdateValues(updated) = reply else {
+        panic!("Нет обновления образца")
+    };
+    assert_ne!(initial["hole_view"], updated["hole_view"]);
+    assert_eq!(draw.m.val("q1"), "0");
+}

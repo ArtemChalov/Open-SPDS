@@ -60,13 +60,18 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Стили"], list(spds)
+    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Стили"], list(spds)
     assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
     assert list(map(entries, spds["Выноски"])) == [[name] for name in leaders]
     assert list(map(entries, spds["Отметки уровня"])) == [
         ["SPDS_LEVEL"], ["SPDS_LEVEL_PLAN"], ["SPDS_LEVEL_BASE"], ["SPDS_LEVEL_ALIGN"]
+    ]
+    assert list(map(entries, spds["Обозначения"])) == [
+        ["SPDS_NODE"], ["SPDS_SLOPE"], ["SPDS_END_MARK"], ["SPDS_FRAGMENT"],
+        ["SPDS_CHANGE"], ["SPDS_MARKER"], ["SPDS_RANGE"],
+        ["SPDS_ROOM", "SPDS_ROOM_POINT"], ["SPDS_HOLE", "SPDS_HOLE_CIRCLE"]
     ]
     assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
 
@@ -152,8 +157,8 @@ def check(proc, tmp):
     assert dialog["title"] == "Редактор стилей"
     tabs = dialog["rows"][0]["controls"][0]["Tabs"]
     assert tabs["labels"] == ["Стили осей", "Стиль отметок",
-                              "Массив координационных осей", "Массив полярных осей", "Выноски"]
-    assert len(tabs["pages"]) == 5
+                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения"]
+    assert len(tabs["pages"]) == 6
     action("plugin_dialog", "cancel")
     check_tab()
     print("Native tools, axis, four level commands, shared style editor OK")

@@ -1,4 +1,4 @@
-"""API 102 replacement graphics on a six-mark plan DWG, plotted at two scales."""
+"""API 103 replacement graphics on a six-mark plan DWG, plotted at two scales."""
 from pathlib import Path
 import json
 import math

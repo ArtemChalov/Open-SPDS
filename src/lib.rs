@@ -9,6 +9,7 @@ mod leader;
 mod level;
 mod ribbon;
 mod selection;
+mod sign;
 mod styles;
 mod tools;
 
@@ -24,7 +25,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -77,7 +78,8 @@ impl BuiltinPlugin for Spds {
         _: Option<u64>,
         event: HostNotification,
     ) {
-        self.display.notify(host, &event);
+        self.display
+            .notify(host, &event, self.observer.geometry(&event));
         if self
             .observer
             .handle(host, &event, &mut self.properties, &mut self.grips)
@@ -96,6 +98,7 @@ impl BuiltinPlugin for Spds {
     ) -> bool {
         axis::edit(host, handle)
             || leader::edit(host, handle)
+            || sign::edit(host, handle)
             || level::plan::edit(host, handle)
             || level::series::edit(host, handle)
     }
@@ -125,7 +128,8 @@ impl BuiltinPlugin for Spds {
             return true;
         }
         let kind = ribbon::Kind::lookup(cmd);
-        if leader::dispatch(host, cmd)
+        if sign::dispatch(host, cmd)
+            || leader::dispatch(host, cmd)
             || axis::dispatch(host, cmd)
             || styles::dispatch(host, cmd)
             || level::plan::dispatch(host, cmd)
@@ -189,7 +193,7 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups.len(), 5);
     let expected = [
         (
             "Оси",
@@ -216,6 +220,22 @@ fn release_ribbon_has_only_tested_commands() {
                 "SPDS_LEVEL_ALIGN",
             ],
         ),
+        (
+            "Обозначения",
+            vec![
+                "SPDS_NODE",
+                "SPDS_SLOPE",
+                "SPDS_END_MARK",
+                "SPDS_FRAGMENT",
+                "SPDS_CHANGE",
+                "SPDS_MARKER",
+                "SPDS_RANGE",
+                "SPDS_ROOM",
+                "SPDS_ROOM_POINT",
+                "SPDS_HOLE",
+                "SPDS_HOLE_CIRCLE",
+            ],
+        ),
         ("Стили", vec![styles::COMMAND]),
     ];
     for (group, (title, ids)) in groups.iter().zip(expected) {
@@ -232,6 +252,10 @@ fn release_ribbon_has_only_tested_commands() {
                     assert_eq!(*default, AXIS);
                     items.iter().map(|t| t.0).collect()
                 }
+                RibbonItem::Dropdown { items, default, .. } => {
+                    assert_eq!(*default, items[0].0);
+                    items.iter().map(|t| t.0).collect()
+                }
                 _ => panic!("Лишнее меню"),
             })
             .collect();
@@ -241,7 +265,7 @@ fn release_ribbon_has_only_tested_commands() {
 
 #[test]
 fn release_manifest_matches_binary() {
-    assert_eq!(MANIFEST.api_version.major, 102);
+    assert_eq!(MANIFEST.api_version.major, 103);
     assert_eq!(ApiVersion::CURRENT.major, MANIFEST.api_version.major);
     let manifest = include_str!("../plugin.toml");
     for expected in [

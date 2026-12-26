@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<title>Open CAD Studio plot</title>
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<clipPath id="plot-clip"><rect x="65" y="81" width="290" height="135"/></clipPath>
+<g clip-path="url(#plot-clip)" stroke-linecap="round" stroke-linejoin="round">
+<path d="M 80 131 L 105 104" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 145 131 L 170 113" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 202 127 L 250 101" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 289.83 122.855 L 315 102" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 80 201 L 115 166 M 115 166 L 154 166" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 180 201 L 240 180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 280 200 L 281 200" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>

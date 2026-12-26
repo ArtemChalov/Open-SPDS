@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<title>Open CAD Studio plot</title>
+<rect x="0" y="0" width="420" height="297" fill="#ffffff"/>
+<clipPath id="plot-clip"><rect x="65" y="81" width="290" height="135"/></clipPath>
+<g clip-path="url(#plot-clip)" stroke-linecap="round" stroke-linejoin="round">
+<path d="M 80 131 L 81.671 128.459 L 82.405 129.138 Z" fill="#000000" stroke="none"/>
+<path d="M 80 131 L 105 104" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 80 131 L 81.671 128.459 M 81.671 128.459 L 82.405 129.138 M 82.405 129.138 L 80 131" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 105 104 L 116.35 104" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="108.575" y="103.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">10</text>
+<text x="107" y="108.4" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">А-1</text>
+<path d="M 145 131 L 147.142 128.841 L 147.727 129.653 Z" fill="#000000" stroke="none"/>
+<path d="M 145 131 L 170 113" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 145 131 L 147.142 128.841 M 147.142 128.841 L 147.727 129.653 M 147.727 129.653 L 145 131" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 170 113 L 196.548 113" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 170 102.4 L 196.548 102.4" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 170 107.7 L 196.548 107.7" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 170 113 L 170 102.4" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="172.525" y="101.5" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">Плитка 10</text>
+<text x="172" y="106.8" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">Стяжка 50</text>
+<text x="172.7" y="112.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">Бетон 120</text>
+<text x="217.25" y="117.716" font-size="4.861" transform="rotate(-28.443 217.25 117.716)" fill="#000000" font-family="GOST Common, sans-serif">12</text>
+<path d="M 289.83 122.855 L 315 102" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 274 140 L 286 140" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 274 122 C 269.029 122 265 126.029 265 131 C 265 135.971 269.029 140 274 140" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 286 122 L 274 122" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 286 140 C 290.971 140 295 135.971 295 131 C 295 126.029 290.971 122 286 122" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 315 102 L 327.95 102" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="317" y="101.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">13</text>
+<text x="322.2" y="101.1" font-size="3.472" fill="#000000" font-family="GOST Common, sans-serif">(7)</text>
+<text x="317.725" y="105.4" font-size="3.472" fill="#000000" font-family="GOST Common, sans-serif">АС-2</text>
+<path d="M 80 201 L 81.768 198.525 L 82.475 199.232 Z" fill="#000000" stroke="none"/>
+<path d="M 101 201 L 102.768 198.525 L 103.475 199.232 Z" fill="#000000" stroke="none"/>
+<path d="M 124 196 L 125.768 193.525 L 126.475 194.232 Z" fill="#000000" stroke="none"/>
+<path d="M 80 201 L 115 166 M 115 166 L 154 166" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 80 201 L 81.768 198.525 M 81.768 198.525 L 82.475 199.232 M 82.475 199.232 L 80 201" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 101 201 L 136 166" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 101 201 L 102.768 198.525 M 102.768 198.525 L 103.475 199.232 M 103.475 199.232 L 101 201" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 124 196 L 154 166" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 124 196 L 125.768 193.525 M 125.768 193.525 L 126.475 194.232 M 126.475 194.232 L 124 196" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 154 166 L 166 166" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="157.725" y="165.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">14</text>
+<path d="M 180 201 L 182.666 199.537 L 182.997 200.481 Z" fill="#000000" stroke="none"/>
+<path d="M 200 194 L 202.666 192.537 L 202.997 193.481 Z" fill="#000000" stroke="none"/>
+<path d="M 214.699 188.855 L 217.366 187.392 L 217.696 188.336 Z" fill="#000000" stroke="none"/>
+<path d="M 180 201 L 240 180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 180 201 L 182.666 199.537 M 182.666 199.537 L 182.997 200.481 M 182.997 200.481 L 180 201" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 200 194 L 202.666 192.537 M 202.666 192.537 L 202.997 193.481 M 202.997 193.481 L 200 194" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 214.699 188.855 L 217.366 187.392 M 217.366 187.392 L 217.696 188.336 M 217.696 188.336 L 214.699 188.855" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 240 180 L 252 180" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="243.9" y="179.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">15</text>
+<path d="M 277 200.5 L 277 199.5 L 287 199.5 Z M 287 199.5 L 287 200.5 L 277 200.5 Z" fill="#000000" stroke="none"/>
+<path d="M 295 200.5 L 295 199.5 L 305 199.5 Z M 305 199.5 L 305 200.5 L 295 200.5 Z" fill="#000000" stroke="none"/>
+<path d="M 277 199.5 L 287 199.5 M 287 199.5 L 287 200.5 M 287 200.5 L 277 200.5 M 277 200.5 L 277 199.5" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 295 199.5 L 305 199.5 M 305 199.5 L 305 200.5 M 305 200.5 L 295 200.5 M 295 200.5 L 295 199.5" fill="none" stroke="#000000" stroke-width="0.035" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 307 200 L 332 200" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 332 200 L 319.05 200" fill="none" stroke="#000000" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="321.05" y="199.1" font-size="4.861" fill="#000000" font-family="GOST Common, sans-serif">16</text>
+<text x="326.25" y="199.1" font-size="3.472" fill="#000000" font-family="GOST Common, sans-serif">(7)</text>
+<text x="321.775" y="203.4" font-size="3.472" fill="#000000" font-family="GOST Common, sans-serif">АС-2</text>
+</g>
+</svg>

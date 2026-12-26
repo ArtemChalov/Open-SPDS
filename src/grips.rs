@@ -9,13 +9,14 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub struct Grips {
     selected: HashMap<u64, Selected>,
-    dragging: Option<u64>,
+    dragging: Option<(u64, Selected)>,
 }
 #[derive(PartialEq)]
-enum Selected {
+pub(crate) enum Selected {
     Plan(crate::level::plan::Mark),
     Axis(crate::axis::Axis),
     Grid(crate::axis::grid::Grid),
+    Leader(crate::leader::Leader),
     PlanNet(crate::level::plan::net::Plan),
     Level(crate::level::series::Mark),
 }
@@ -34,6 +35,7 @@ impl Selected {
                     .or_else(|| crate::level::plan::net::load(host, handle).map(Self::PlanNet))
                     .or_else(|| crate::axis::load(host, handle).map(Self::Axis))
                     .or_else(|| crate::axis::grid::load(host, handle).map(Self::Grid))
+                    .or_else(|| crate::leader::load(host, handle).map(Self::Leader))
             }
             _ => return None,
         };
@@ -45,13 +47,14 @@ impl Selected {
             None
         }
     }
-    fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self, original: bool) -> Vec<ocs_plugin_api::host::PluginGripBased> {
         match self {
-            Self::Level(m) => m.publish(host),
-            Self::Plan(m) => m.publish(host),
-            Self::PlanNet(m) => m.publish(host),
-            Self::Axis(m) => m.publish(host),
-            Self::Grid(m) => m.publish(host),
+            Self::Level(m) => m.grip_points(original),
+            Self::Plan(m) => m.grip_points(),
+            Self::PlanNet(m) => m.grip_points(),
+            Self::Axis(m) => m.grip_points(),
+            Self::Grid(m) => m.grip_points(),
+            Self::Leader(m) => m.grip_points(),
         }
     }
     fn accepts(&self, event: &CustomGripEvent) -> bool {
@@ -61,11 +64,20 @@ impl Selected {
             Self::PlanNet(m) => m.accepts(event),
             Self::Axis(m) => m.accepts(event),
             Self::Grid(m) => m.accepts(event),
+            Self::Leader(m) => m.accepts(event),
         }
     }
 }
 
 impl Grips {
+    pub(crate) fn replace(&mut self, tab: u64, next: Option<Selected>) {
+        if let Some(item) = next {
+            self.selected.insert(tab, item);
+        } else {
+            self.selected.remove(&tab);
+        }
+    }
+
     pub fn notify(&mut self, host: &mut dyn HostApi, event: HostNotification) {
         match event {
             HostNotification::SelectionChangedDigest { tab_id, count, .. } => {
@@ -85,7 +97,7 @@ impl Grips {
                 self.refresh(host, tab_id, true, false);
             }
             HostNotification::DocumentTabClosed { tab_id } => {
-                if self.dragging == Some(tab_id) {
+                if self.dragging.as_ref().is_some_and(|(t, _)| *t == tab_id) {
                     self.dragging = None;
                 }
                 self.selected.remove(&tab_id);
@@ -109,7 +121,8 @@ impl Grips {
             return;
         }
         if let Some(item) = current {
-            match item.publish(host) {
+            let original = matches!(&item,Selected::Level(m) if m.is_original(host));
+            match host.set_plugin_grips_based(crate::MANIFEST.id, item.grip_points(original)) {
                 Ok(()) => {
                     self.selected.insert(tab, item);
                     return;
@@ -129,31 +142,38 @@ impl Grips {
             return Default::default();
         }
         if event.phase == Begin {
-            self.dragging = Some(host.tab_id());
-        }
-        let Some(tab) = self.dragging else {
-            return Default::default();
-        };
-        if event.phase == Settle {
+            // Начало drag может обогнать уведомление о повторном выборе того же
+            // владельца. Проверяем живое выделение и сохраняем исходную геометрию
+            // отдельно от обновлений палитры до конца перетаскивания.
             self.dragging = None;
+            if let Some(h) = event.anchor.filter(|h| host.selection().as_slice() == [*h]) {
+                if let Some(item) = Selected::read(host, h).filter(|s| s.accepts(&event)) {
+                    self.dragging = Some((host.tab_id(), item));
+                }
+            }
         }
-        let Some(item) = self.selected.get(&tab).filter(|s| s.accepts(&event)) else {
+        let Some((tab, item)) = self.dragging.as_ref() else {
             return Default::default();
         };
+        let tab = *tab;
+        if !item.accepts(&event) || host.tab_id() != tab {
+            self.dragging = None;
+            return Default::default();
+        }
         if event.phase == Settle {
-            if host.tab_id() == tab {
-                let result = match item {
-                    Selected::Level(m) => m.commit(host, &event),
-                    Selected::Plan(m) => m.commit(host, event.point),
-                    Selected::PlanNet(m) => m.commit(host, event.point),
-                    Selected::Axis(m) => m.commit(host, &event),
-                    Selected::Grid(m) => m.commit(host, &event),
-                };
-                if let Err(e) = result {
-                    host.push_error(&e)
-                }
-                self.refresh(host, tab, true, false);
+            let result = match item {
+                Selected::Level(m) => m.commit(host, &event),
+                Selected::Plan(m) => m.commit(host, event.point),
+                Selected::PlanNet(m) => m.commit(host, event.point),
+                Selected::Axis(m) => m.commit(host, &event),
+                Selected::Grid(m) => m.commit(host, &event),
+                Selected::Leader(m) => m.commit(host, &event),
+            };
+            if let Err(e) = result {
+                host.push_error(&e)
             }
+            self.dragging = None;
+            self.refresh(host, tab, true, false);
             return Default::default();
         }
         let preview = match item {
@@ -162,6 +182,7 @@ impl Grips {
             Selected::PlanNet(m) => m.preview(event.point),
             Selected::Axis(m) => m.preview(&event),
             Selected::Grid(m) => m.preview(&event),
+            Selected::Leader(m) => m.preview(&event),
         };
         CustomGripResponse {
             preview,

@@ -15,6 +15,8 @@ pub struct Font {
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Measure {
+    /// Длина строки с боковыми полями знаков.
+    pub advance: f64,
     pub width: f64,
     pub offset: f64,
 }
@@ -280,6 +282,7 @@ fn bounds(text: &str, k: f64, mut glyph: impl FnMut(char) -> Option<[f64; 3]>) -
         pen += advance;
     }
     (hi >= lo).then_some(Measure {
+        advance: pen * k,
         width: (hi - lo) * k,
         offset: (pen - lo - hi) * k * 0.5,
     })

@@ -39,13 +39,16 @@ def check(proc, tmp):
     send("new")
     doc = send("state", protocol=1)["document_id"]
     # Отсутствие команды проверяем и через диспетчер, помимо состава ленты.
-    for name in ("SPDS_FIND", "SPDS_FRAME", "SPDS_SECTION", "SPDS_POSITION", "SPDS_LEADER"):
+    for name in ("SPDS_FIND", "SPDS_FRAME", "SPDS_SECTION", "SPDS_WELD", "SPDS_BREAK"):
         req = dict(op="start", protocol=1, document_id=doc, request_id=uuid.uuid4().hex, cmd=name)
         proc.stdin.write(json.dumps(req) + "\n")
         proc.stdin.flush()
         result = json.loads(proc.stdout.readline())
         assert not result["ok"] and name in result["error"], (name, str(result)[:300])
     print("Unpublished commands unavailable OK")
+    for cmd in ("SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
+                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"):
+        dialog(cmd, submit=False)
     dialog("SPDS_AXIS", "mark=А")
     point(0, 2000)
     point(1000, 2000)

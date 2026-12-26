@@ -863,3 +863,129 @@ fn grid_and_arc_palette_writes_are_scoped() {
     assert_eq!(h.errors.len(), 1);
     assert_eq!(h.requests.len(), 2);
 }
+
+#[test]
+#[ignore = "Два прямоугольных и один полярный массив с общими каталогами SPDS_GRID_STYLES"]
+fn grid_style_palette_is_typed_and_batch_updates_preserve_geometry() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_GRID_STYLES").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let mut palette = Palette::default();
+    let mut grids: Vec<_> = h
+        .doc
+        .model_space_entities()
+        .filter_map(|e| crate::axis::grid::read(&h.doc, e).map(|_| e.common().handle))
+        .collect();
+    grids.sort_by_key(|h| h.value());
+    assert_eq!(grids.len(), 3);
+    h.select(&mut palette, &grids);
+    assert!(!h.rows[0]
+        .rows
+        .iter()
+        .any(|r| r.id == "grid_style" || r.id == "dsr"));
+    h.select(&mut palette, &grids[..2]);
+    assert_eq!(
+        h.rows[0]
+            .rows
+            .iter()
+            .find(|r| r.id == "grid_style")
+            .unwrap()
+            .value,
+        Value::Mixed
+    );
+    h.edit(&mut palette, "grid_style", Value::Text("Сектор 25".into()));
+    assert!(h.requests.is_empty());
+    assert_eq!(h.errors.len(), 1);
+    h.errors.clear();
+    h.edit(&mut palette, "grid_style", Value::Text("Сетка 25".into()));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.groups, 1);
+    assert_eq!(h.requests[0].items.len(), 2);
+    for item in &h.requests[0].items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        let update = &data["update"];
+        assert!(update.get("shape").is_none());
+        let raw = update["records"][0]["entries"][0]["value"]
+            .as_str()
+            .unwrap();
+        assert!(
+            raw.contains("!doa31!dod20!dsa7!dsd12!")
+                && raw.contains("!dhtFalse!dvtFalse!dhcTrue!dvcTrue!")
+        );
+        let axis = raw.split("!asi").nth(1).unwrap().split('!').next().unwrap();
+        assert!(axis.len() > 16);
+        assert_eq!(raw.matches(&format!("~si{axis}~r06~")).count(), 6);
+        for mark in ["1", "2", "3", "А", "Б", "В"] {
+            assert!(raw.contains(&format!("~tn1{mark}~")))
+        }
+    }
+    h.select(&mut palette, &grids[2..]);
+    assert!(h.rows[0].rows.iter().any(|r| r.id == "dsr"));
+    h.edit(
+        &mut palette,
+        "grid_style",
+        Value::Text("Массив полярных осей".into()),
+    );
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.requests.len(), 2);
+    let raw = &h.requests[1].items[0].args_json;
+    assert!(raw.contains("!sti3!asi1!") && raw.contains("!dstSPDS_mm!dsrStandard!"));
+    assert!(raw.contains("!ofs45!stp45!") && raw.contains("!ofs15000!stp5000!"));
+}
+
+// Общая палитра и повторная проверка слоя перед групповой правкой.
+#[test]
+#[ignore]
+fn seven_leaders_share_one_property_transaction() {
+    use ocs_plugin_api::host::document::acadrust::DwgReader;
+    let mut h = Host::default();
+    *h.doc = DwgReader::from_file(std::env::var("SPDS_LEADERS_RETURN").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let mut p = Palette::default();
+    let handles: Vec<_> = h
+        .doc
+        .model_space_entities()
+        .map(|e| e.common().handle)
+        .collect();
+    assert_eq!(handles.len(), 7);
+    h.select(&mut p, &handles);
+    assert_eq!(h.rows[0].targets.len(), 7);
+    assert!(!h.rows[0]
+        .rows
+        .iter()
+        .any(|r| r.id == "source_style" || r.id == "side"));
+    h.edit(&mut p, "ta", Value::Text("По центру".into()));
+    assert!(h.errors.is_empty(), "{:?}", h.errors);
+    assert_eq!(h.groups, 1);
+    assert_eq!(h.requests.len(), 1);
+    assert_eq!(h.requests[0].items.len(), 7);
+    for item in &h.requests[0].items {
+        let data: serde_json::Value = serde_json::from_str(&item.args_json).unwrap();
+        let update = &data["update"];
+        assert!(update.get("shape").is_none());
+        let raw = update["records"][0]["entries"][0]["value"]
+            .as_str()
+            .unwrap();
+        assert!(raw.contains("|ta2|"));
+        assert_eq!(
+            raw.split("|si")
+                .nth(1)
+                .unwrap()
+                .split('|')
+                .next()
+                .unwrap()
+                .len(),
+            18
+        );
+    }
+    h.select(&mut p, &handles);
+    h.doc.layers.get_mut("0").unwrap().lock();
+    h.edit(&mut p, "height", Value::Number(12.));
+    assert_eq!(h.requests.len(), 1);
+    assert!(!h.errors.is_empty());
+}

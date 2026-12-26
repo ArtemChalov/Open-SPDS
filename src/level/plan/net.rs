@@ -453,7 +453,7 @@ impl Plan {
         }
         args
     }
-    pub(crate) fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self) -> Vec<PluginGripBased> {
         let grip = PluginGripBased {
             grip: PluginGrip {
                 grip_id: MOVE,
@@ -465,7 +465,7 @@ impl Plan {
             },
             drafting_base: Some(self.origin),
         };
-        host.set_plugin_grips_based(crate::MANIFEST.id, vec![grip])
+        vec![grip]
     }
     pub(crate) fn accepts(&self, e: &CustomGripEvent) -> bool {
         e.anchor == Some(self.handle) && e.grip_id == MOVE

@@ -48,6 +48,7 @@ pub(crate) fn enabled(host: &mut dyn HostApi) -> bool {
 use crate::level::plan::net::Plan;
 
 pub(crate) enum Written<'a> {
+    Leader(&'a crate::leader::Leader),
     Axis(&'a crate::axis::Axis),
     Grid(&'a crate::axis::grid::Grid),
     Section(&'a Mark),
@@ -99,6 +100,7 @@ pub(crate) fn write(
             let info: Value = serde_json::from_str(summary_json).ok()?;
             let handle = info["handle"].as_str()?;
             match mark {
+                Written::Leader(m) => m.written(handle),
                 Written::Axis(m) => m.written(handle),
                 Written::Grid(m) => m.written(handle),
                 Written::Section(m) => display::written(m, handle),
@@ -110,7 +112,10 @@ pub(crate) fn write(
 }
 
 fn style(host: &dyn HostApi) -> Result<Option<String>, String> {
-    match host.read_xrecord(&[], net::KEY) {
+    parse_style(host.read_xrecord(&[], net::KEY))
+}
+fn parse_style(value: Result<Vec<XRecordEntry>, String>) -> Result<Option<String>, String> {
+    match value {
         Ok(v) => match v.as_slice() {
             [XRecordEntry {
                 code: 1,
@@ -122,7 +127,12 @@ fn style(host: &dyn HostApi) -> Result<Option<String>, String> {
     }
 }
 pub(in crate::level) fn defaults(host: &dyn HostApi) -> Result<(Net, f64, usize, String), String> {
-    let s = style(host)?.unwrap_or_else(|| STYLE.into());
+    from_defaults(host.read_xrecord(&[], net::KEY))
+}
+pub(in crate::level) fn from_defaults(
+    value: Result<Vec<XRecordEntry>, String>,
+) -> Result<(Net, f64, usize, String), String> {
+    let s = parse_style(value)?.unwrap_or_else(|| STYLE.into());
     let n = Net {
         base: [0., 0.],
         symbol_scale: 1.,
@@ -151,7 +161,9 @@ pub(in crate::level) fn defaults(host: &dyn HostApi) -> Result<(Net, f64, usize,
 }
 
 pub(crate) fn load(host: &dyn HostApi, h: Handle) -> Option<Mark> {
-    let doc = host.document();
+    from_document(host.document(), h)
+}
+pub(super) fn from_document(doc: &ocs_plugin_api::host::Document, h: Handle) -> Option<Mark> {
     let e = doc.get_entity(h)?;
     if doc.layers.get(&e.common().layer)?.is_locked()
         || e.common().extended_data.get_record(APP).is_none()

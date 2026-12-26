@@ -6,7 +6,7 @@ use ocs_plugin_api::host::{
     XRecordValue,
 };
 
-pub(super) const KEY: &str = "spds.net.levelmark";
+pub(in crate::level) const KEY: &str = "spds.net.levelmark";
 const INVALID: &str = "Неизвестный формат отметки SPDS.NET. Копия не создана.";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

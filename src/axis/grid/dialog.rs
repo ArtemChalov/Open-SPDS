@@ -273,6 +273,7 @@ impl Grid {
             d.total = checked(v, OPTIONS[i][2]);
         }
         g.check_budget()?;
+        g.spacing((self.handle != Handle::NULL).then_some(self))?;
         Ok(g)
     }
     fn add(&mut self, i: usize) {
@@ -334,6 +335,7 @@ impl Editor {
             _ => {}
         }
         g.check_budget()?;
+        g.spacing(self.before.as_ref())?;
         let mut out = Values::new();
         for (i, key) in TABLES.iter().enumerate() {
             let table = V::Table(g.table(i));

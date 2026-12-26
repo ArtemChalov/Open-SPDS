@@ -106,11 +106,21 @@ impl Catalog {
     }
 
     pub(super) fn load(host: &dyn HostApi, fonts: &[Font]) -> Option<Self> {
-        match host.read_xrecord(PATH, KEY) {
+        Self::from_reader(fonts, |path, key| host.read_xrecord(path, key))
+    }
+    pub(super) fn from_reader(
+        fonts: &[Font],
+        read: impl Fn(&[&str], &str) -> Result<Vec<Entry>, String>,
+    ) -> Option<Self> {
+        match read(PATH, KEY) {
             Ok(entries) => Self::decode(&entries),
             Err(_) => {
-                let mut catalog = Self::initial(Format::defaults(host, fonts, series::KEY));
-                if let Ok((n, _, _, _)) = series::source::defaults(host) {
+                let mut catalog = Self::initial(Format::from_defaults(
+                    read(PATH, series::KEY).unwrap_or_default(),
+                    fonts,
+                ));
+                if let Ok((n, _, _, _)) = series::source::from_defaults(read(&[], series::net::KEY))
+                {
                     catalog.styles[0].rise = n.rise;
                 }
                 Some(catalog)
@@ -330,8 +340,14 @@ pub(crate) struct Editor {
     catalog: Catalog,
     fonts: Vec<Font>,
 }
-pub(crate) struct Changes(Catalog, Font);
+pub(crate) struct Changes(Catalog, Font, Catalog);
 impl Changes {
+    pub(crate) fn check(&self, host: &dyn HostApi) -> Result<(), String> {
+        if Catalog::load(host, &Font::choices(host)).as_ref() != Some(&self.2) {
+            return Err("Стили отметок изменились. Откройте редактор повторно.".into());
+        }
+        Ok(())
+    }
     pub(crate) fn save(self, host: &mut dyn HostApi) -> Result<(), String> {
         self.0.save(host, &self.1)
     }
@@ -352,7 +368,7 @@ impl Editor {
         style.font = self.fonts[resolve_font(&self.fonts, &style.font).0]
             .name
             .clone();
-        Ok((next != original).then_some(Changes(next, font)))
+        Ok((next != original).then_some(Changes(next, font, self.catalog.clone())))
     }
     fn parse(&self, v: &Values) -> Result<(Catalog, Font), &'static str> {
         let (

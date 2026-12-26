@@ -9,13 +9,14 @@ use std::f64::consts::{PI, TAU};
 mod dialog;
 mod draw;
 mod properties;
+pub(crate) mod styles;
 pub(super) use dialog::{dispatch, edit};
 pub(crate) use properties::{edit_property, section};
 
 const RECT: &str = "spds.net.axislinegrid";
 const POLAR: &str = "spds.net.axisarcgrid";
 const INVALID_GRID: &str = "Проверьте шаги осей, марки и параметры массива.";
-const LIMIT:&str="Оформление массива превышает лимит графики API 100. Уменьшите число осей или отключите размеры.";
+const LIMIT:&str="Оформление массива превышает лимит графики API 102. Уменьшите число осей или отключите размеры.";
 const FAMILIES: [&str; 2] = ["spdsnetalgvg", "spdsnetalghg"];
 fn title(polar: bool) -> &'static str {
     if polar {
@@ -81,9 +82,13 @@ pub(crate) struct Grid {
     rows: [Vec<Row>; 2],
     dims: [Dimensions; 2],
     header: String,
-    ticks: bool,
+    style: String,
+    assign_style: bool,
+    linear: styles::Dim,
+    angular: styles::Dim,
+    dim_color: usize,
 }
-fn style_key(polar: bool) -> &'static str {
+pub(super) fn style_key(polar: bool) -> &'static str {
     if polar {
         "spds.net.axisarcgridstyle"
     } else {
@@ -91,7 +96,14 @@ fn style_key(polar: bool) -> &'static str {
     }
 }
 fn initial(host: &dyn HostApi, polar: bool) -> Result<Grid, String> {
-    let a = fresh(host)?;
+    let doc = host.document();
+    let list = styles::load(doc, polar)?;
+    let s = list.current();
+    let a = from_style(
+        host,
+        catalog::find(doc, catalog::get(s, "as")?).ok_or(INVALID_GRID)?,
+        false,
+    )?;
     let template = Dimensions {
         chain: true,
         total: true,
@@ -115,7 +127,7 @@ fn initial(host: &dyn HostApi, polar: bool) -> Result<Grid, String> {
             })
             .collect()
     });
-    Ok(Grid {
+    let mut grid = Grid {
         handle: Handle::NULL,
         origin: [0.; 3],
         rotation: 0.,
@@ -123,8 +135,14 @@ fn initial(host: &dyn HostApi, polar: bool) -> Result<Grid, String> {
         rows,
         dims: [template.clone(), template],
         header: String::new(),
-        ticks: host.document().dim_styles.get("SPDS_mm").is_some(),
-    })
+        style: String::new(),
+        assign_style: false,
+        linear: styles::Dim::read(doc, "Standard", false),
+        angular: styles::Dim::read(doc, "Standard", true),
+        dim_color: 0,
+    };
+    grid.set_style(host, s)?;
+    Ok(grid)
 }
 
 pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Grid> {
@@ -213,7 +231,18 @@ fn decode_grid(
         polar,
         rows,
         dims,
-        ticks: field(&header, "dst").ok()? == "SPDS_mm",
+        linear: styles::Dim::read(doc, field(&header, "dst").ok()?, false),
+        angular: styles::Dim::read(doc, field(&header, "dsr").unwrap_or("Standard"), true),
+        dim_color: styles::dim_color(doc, &header, "dln", "dcm", "dci"),
+        style: styles::load(doc, polar)
+            .ok()
+            .and_then(|c| {
+                c.styles
+                    .into_iter()
+                    .find(|s| Some(catalog::id(s)) == field(&header, "sti").ok())
+            })
+            .unwrap_or_default(),
+        assign_style: false,
         header,
     };
     g.validate().ok()?;
@@ -307,12 +336,14 @@ impl Grid {
         }
         Ok(())
     }
-    fn check_budget(&self) -> Result<(), String> {
+    fn fits(item: &Value) -> bool {
+        item["parts"].as_array().unwrap().len() <= ocs_plugin_api::ops::MAX_GRAPHICS_PARTS
+            && item.to_string().len() + 80 <= ocs_plugin_api::ops::MAX_OP_JSON_BYTES
+    }
+    pub(in crate::axis) fn check_budget(&self) -> Result<(), String> {
         self.validate()?;
         let item = self.graphics(Some(u64::MAX));
-        if item["parts"].as_array().unwrap().len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS
-            || item.to_string().len() + 32 > ocs_plugin_api::ops::MAX_OP_JSON_BYTES
-        {
+        if !Self::fits(&item) {
             return Err(LIMIT.into());
         }
         Ok(())
@@ -320,10 +351,11 @@ impl Grid {
     fn encoded(&self, font: u64, layer: u64, dim: &str, angular: &str) -> Result<String, String> {
         let a = self.a();
         let id = catalog::id(&a.style);
+        let sti = catalog::id(&self.style);
         let common = if self.polar {
-            format!("ver2|xsd34|sti3|asi{id}|annTrue|uss1|dst{dim}|dsr{angular}")
+            format!("ver2|xsd34|sti{sti}|asi{id}|annTrue|uss1|dst{dim}|dsr{angular}")
         } else {
-            format!("xsd33|sti2|asi{id}|annTrue|uss1|dst{dim}")
+            format!("xsd33|sti{sti}|asi{id}|annTrue|uss1|dst{dim}")
         };
         let mut head = if self.header.is_empty() {
             format!("spdsnetalgcm|{common}|dhtTrue|dvtTrue|dhcTrue|dvcTrue|tph3.5|tps{font}|tpr0|bod5|eod10|boa5|eoa10|bid5|eid15|bia5|eia15|doa20|dod20|dsa7|dsd7|dlh{layer}|dln*Текущий*|dcm192|dci256")
@@ -362,6 +394,20 @@ impl Grid {
                 let axis = &r.axis;
                 let base = if axis.raw.is_empty() {
                     axis.encode(font)?
+                } else if self.assign_style {
+                    patch(
+                        &axis.raw,
+                        &[
+                            ("si", id.into()),
+                            ("r0", axis.radius.to_string()),
+                            ("as", catalog::get(&axis.style, "as")?.into()),
+                            ("tps", font.to_string()),
+                            (
+                                if axis.bulge == 0. { "f0" } else { "o0" },
+                                catalog::get(&axis.style, "f0")?.into(),
+                            ),
+                        ],
+                    )?
                 } else {
                     axis.raw.clone()
                 };
@@ -415,6 +461,18 @@ impl Grid {
         old: Option<&Self>,
     ) -> Result<Vec<DrawingChange>, String> {
         self.check_budget()?;
+        self.spacing(old)?;
+        if self.assign_style {
+            let list = styles::load(host.document(), self.polar)?;
+            if !list.styles.contains(&self.style) || old.is_none() && list.current() != self.style {
+                return Err(STALE.into());
+            }
+            if catalog::find(host.document(), catalog::id(&self.a().style))
+                != Some(self.a().style.as_str())
+            {
+                return Err(STALE.into());
+            }
+        }
         let (mut changes, mut obj) = if let Some(before) = old {
             if load(host, before.handle).as_ref() != Some(before) || self.handle != before.handle {
                 return Err(STALE.into());
@@ -431,50 +489,23 @@ impl Grid {
         };
         let doc = host.document();
         let font = self.a().font_id(host)?;
-        let layer = doc
-            .layers
-            .get(&doc.header.current_layer_name)
-            .ok_or(INVALID_GRID)?
-            .handle
-            .value();
-        let std = doc
-            .dim_styles
-            .get("Standard")
-            .or_else(|| doc.dim_styles.iter().next())
-            .ok_or("Нет размерного стиля.")?;
-        let dim = if self.ticks {
-            doc.dim_styles.get("SPDS_mm").unwrap_or(std)
-        } else {
-            std
-        };
-        let key = style_key(self.polar);
-        if old.is_none()
-            && doc
-                .named_objects_dictionary()
-                .and_then(|d| d.get(key))
-                .is_none()
-        {
-            let tp = if self.polar { 37 } else { 36 };
-            let id = if self.polar { 3 } else { 2 };
-            let md = if self.polar { "ma3" } else { "mo3" };
-            let name = title(self.polar);
-            let dt = dim.handle.value();
-            let mut style=format!("tp{tp}|id{id}|nm{name}|md3|{md}|da1|dc1|as{}|dt{dt}|ln*Текущий*|lc1|cm192|ci256|an1|us1|",catalog::id(&self.a().style));
-            let distances = "dfa20|dfd20|dpa7|dpd7|";
-            let props = "dml*Текущий*|dmc192|dmi256|";
-            if self.polar {
-                style += &format!("{distances}{props}dma{}|", std.handle.value());
-            } else {
-                style += props;
-                style += distances;
+        if self.assign_style {
+            let list = styles::load(doc, self.polar)?;
+            if !list.stored {
+                changes.push(list.record());
             }
-            changes.push(DrawingChange::Record(data_record(
-                key,
-                1,
-                RecordValue::Text(style),
-            )));
+            obj.layer = Some(styles::layer(doc, &self.style, "ln")?);
+            obj.color = Some(catalog::color(&self.style)?);
         }
-        let raw = self.encoded(font, layer, &dim.name, &std.name)?;
+        let mut raw = self.encoded(font, 0, &self.linear.name, &self.angular.name)?;
+        if self.assign_style {
+            let (head, rest) = raw.split_once('|').ok_or(INVALID_GRID)?;
+            raw = format!(
+                "{}|{rest}",
+                self.style_header(doc, &head.replace('!', "|"), font)?
+                    .replace('|', "!")
+            );
+        }
         obj.records = vec![data_record(
             if self.polar { POLAR } else { RECT },
             1,

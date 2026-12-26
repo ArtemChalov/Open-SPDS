@@ -2,30 +2,34 @@
 //! показания, объединяя их с последним шагом редактора по версии события.
 use super::*;
 use ocs_plugin_api::host::HostNotification as N;
+use std::sync::{Arc, OnceLock};
+
+pub(super) type Baseline = Arc<OnceLock<Arc<Snapshot>>>;
 
 #[derive(Default)]
 pub(super) struct Tracker {
-    before: HashMap<u64, Snapshot>,
+    baseline: HashMap<u64, Baseline>,
+    before: HashMap<u64, Arc<Snapshot>>,
 }
 
 #[derive(Default)]
-struct Snapshot {
+pub(super) struct Snapshot {
     native: HashMap<Handle, Mark>,
     blocks: HashMap<Handle, Mark>,
 }
 
 impl Snapshot {
-    fn read(host: &dyn HostApi) -> Self {
+    pub(super) fn read(doc: &ocs_plugin_api::host::Document) -> Self {
         let mut snapshot = Self::default();
-        for entity in host.document().model_space_entities() {
+        for entity in doc.model_space_entities() {
             match entity {
                 E::LwPolyline(p) if p.common.extended_data.get_record("SPDS.NET").is_some() => {
-                    if let Some(mark) = source::load(host, p.common.handle) {
+                    if let Some(mark) = source::from_document(doc, p.common.handle) {
                         snapshot.native.insert(mark.handle, mark);
                     }
                 }
                 E::Insert(i) if i.block_name.starts_with(PREFIX) => {
-                    if let Some(mark) = Mark::read(host, i) {
+                    if let Some(mark) = Mark::read_block(doc, i) {
                         snapshot.blocks.insert(mark.handle, mark);
                     }
                 }
@@ -108,6 +112,16 @@ impl Snapshot {
 }
 
 impl Tracker {
+    // При быстром MOVE уведомление о начале иногда приходит, когда вершины
+    // уже перемещены. Сохраняем отметки из последнего подтверждённого
+    // снимка графики. Каждое изменение заменяет ячейку, так что старый
+    // фоновый ответ не попадёт в следующее перемещение.
+    pub(super) fn invalidate(&mut self, tab: u64) -> Baseline {
+        let slot = Baseline::default();
+        self.baseline.insert(tab, slot.clone());
+        slot
+    }
+
     pub(super) fn notify(&mut self, host: &mut dyn HostApi, event: &N) {
         match event {
             N::CommandStateChanged {
@@ -116,7 +130,12 @@ impl Tracker {
             } => {
                 self.before.remove(tab_id);
                 if host.tab_id() == *tab_id && name.eq_ignore_ascii_case("MOVE") {
-                    let marks = Snapshot::read(host);
+                    let marks = self
+                        .baseline
+                        .get(tab_id)
+                        .and_then(|b| b.get())
+                        .cloned()
+                        .unwrap_or_else(|| Arc::new(Snapshot::read(host.document())));
                     if !marks.native.is_empty() || !marks.blocks.is_empty() {
                         self.before.insert(*tab_id, marks);
                     }
@@ -158,6 +177,7 @@ impl Tracker {
                 }
             }
             N::DocumentTabClosed { tab_id } | N::DocumentOpened { tab_id } => {
+                self.baseline.remove(tab_id);
                 self.before.remove(tab_id);
             }
             _ => {}

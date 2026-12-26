@@ -11,7 +11,7 @@ const PARAMS: [(&str, &str); 6] = [
     ("do", "Отступ размеров"),
     ("ds", "Шаг размеров"),
 ];
-pub(crate) fn section(grids: &[Grid]) -> Section {
+pub(crate) fn section(doc: &CadDocument, grids: &[Grid]) -> Section {
     let yes = |v| V::Text(if v { "Да" } else { "Нет" }.into());
     let bools = || Editor::Choice(vec!["Да".into(), "Нет".into()]);
     let numeric = |l, h| Editor::Number {
@@ -66,6 +66,57 @@ pub(crate) fn section(grids: &[Grid]) -> Section {
                 .flat_map(|g| g.dims.iter().map(|d| yes(d.total))),
         ),
     ];
+    if let Some(first) = grids.first().filter(|first| {
+        grids
+            .iter()
+            .all(|g| g.polar == first.polar && !g.style.is_empty())
+    }) {
+        if let Ok(list) = styles::load(doc, first.polar) {
+            let labels = if let Ok(axes) = catalog::Catalog::load(doc) {
+                list.styles
+                    .iter()
+                    .filter(|s| styles::validate(doc, s, first.polar, &axes).is_ok())
+                    .map(|s| catalog::name(s).to_owned())
+                    .collect::<Vec<_>>()
+            } else {
+                vec![]
+            };
+            if !labels.is_empty() {
+                rows.insert(
+                    1,
+                    row(
+                        "grid_style",
+                        "Стиль",
+                        Editor::Choice(labels),
+                        grids
+                            .iter()
+                            .map(|g| V::Text(catalog::name(&g.style).into())),
+                    ),
+                );
+            }
+        }
+    }
+    let names = || {
+        doc.dim_styles
+            .iter()
+            .filter(|s| !s.name.contains(['!', '|']))
+            .map(|s| s.name.clone())
+            .collect()
+    };
+    rows.push(row(
+        "dst",
+        "Стиль линейных размеров",
+        Editor::Choice(names()),
+        grids.iter().map(|g| V::Text(g.linear.name.clone())),
+    ));
+    if grids.iter().all(|g| g.polar) {
+        rows.push(row(
+            "dsr",
+            "Стиль угловых размеров",
+            Editor::Choice(names()),
+            grids.iter().map(|g| V::Text(g.angular.name.clone())),
+        ));
+    }
     for (i, suffix, group) in [(0, "d", "цифровых осей"), (1, "a", "буквенных осей")]
     {
         rows.push(row(
@@ -159,7 +210,40 @@ pub(crate) fn edit_property(
 ) -> Result<(), String> {
     let next = grids
         .iter()
-        .map(|g| g.changed(key, v))
+        .map(|g| match (key, v) {
+            ("grid_style", V::Text(label)) => {
+                if g.style.is_empty() || grids.iter().any(|other| other.polar != g.polar) {
+                    return Err(INVALID_GRID.into());
+                }
+                let c = styles::load(host.document(), g.polar)?;
+                let target = c
+                    .styles
+                    .iter()
+                    .find(|s| catalog::name(s) == label)
+                    .ok_or(STALE)?;
+                let mut next = g.clone();
+                if target != &g.style {
+                    next.set_style(host, target)?;
+                }
+                Ok(next)
+            }
+            ("dst" | "dsr", V::Text(label)) if key == "dst" || g.polar => {
+                let doc = host.document();
+                if doc.dim_styles.get(label).is_none() || label.contains(['!', '|']) {
+                    return Err(INVALID_GRID.into());
+                }
+                let mut next = g.clone();
+                next.header = patch(&g.header, &[(key, label.clone())])?;
+                let style = styles::Dim::read(doc, label, key == "dsr");
+                if key == "dst" {
+                    next.linear = style
+                } else {
+                    next.angular = style
+                }
+                Ok(next)
+            }
+            _ => g.changed(key, v),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let mut changes = vec![];
     for (g, old) in next.iter().zip(grids) {

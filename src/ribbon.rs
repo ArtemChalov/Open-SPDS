@@ -63,6 +63,52 @@ pub fn groups() -> Vec<RibbonGroup> {
             ],
         },
         RibbonGroup {
+            title: "Выноски",
+            tools: vec![
+                RibbonItem::LargeTool(button((
+                    "SPDS_POSITION",
+                    "Поз.\nвыноска",
+                    glyph!("M3 21 9 10H22M14 5l2-2v5", "M3 14v7l6-3"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_LEADER",
+                    "Выноска для многослойных конструкций",
+                    glyph!(
+                        "M2 21 9 14V8h13M9 14h13M9 20h13",
+                        "M2 16v5l5-1M13 5h6M13 11h6M13 17h6"
+                    ),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_LINEAR_MARK",
+                    "Маркировка линейных конструкций",
+                    glyph!("M2 12H22M9 9l2-6 2 6M10 7h2", "M10 15h4l-3 6"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_DETAIL_LEADER",
+                    "Узловая выноска",
+                    glyph!(
+                        "M11 13 16 7h6M18 3h2",
+                        "M4 12h4a5 5 0 1 1 0 10H4a5 5 0 0 1 0-10"
+                    ),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_COMB",
+                    "Гребенчатая выноска",
+                    glyph!("M2 21 8 8h14M11 21l6-13M19 3h2", "M2 16v5l4-3M11 16v5l4-3"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_CHAIN",
+                    "Цепная выноска",
+                    glyph!("M2 16h20M16 11l2-3v5", "M6 13l-4 3 4 3M13 13l-4 3 4 3"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_CUT_LEADER",
+                    "Узловая секущая выноска",
+                    glyph!("M7 5v4M7 5h15M14 2h3M14 9h3", "M6 8h2v5H6zM6 16h2v5H6z"),
+                ))),
+            ],
+        },
+        RibbonGroup {
             title: "Отметки уровня",
             tools: vec![
                 RibbonItem::LargeTool(button((level::CREATE, "Отметка\nуровня", Level.item().2))),

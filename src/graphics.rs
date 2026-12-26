@@ -1,6 +1,6 @@
 use ocs_plugin_api::host::{
     document::acadrust::{CadDocument, DwgReader},
-    EntityType as E, Handle, HostApi,
+    EntityType as E, Handle,
 };
 use std::{fs, io::Cursor};
 type Result<T> = std::result::Result<T, String>;
@@ -10,10 +10,10 @@ fn read_doc(bytes: &[u8]) -> Result<CadDocument> {
         .map_err(|e| format!("Не удалось прочитать DWG — {e}"))
 }
 pub(crate) fn net_properties(
-    host: &dyn HostApi,
+    doc: &CadDocument,
+    path: impl FnOnce() -> Option<std::path::PathBuf>,
     ids: &[Handle],
 ) -> Vec<crate::level::properties::Values> {
-    let doc = host.document();
     let collect = |src: &CadDocument| {
         ids.iter()
             .filter_map(|id| {
@@ -40,7 +40,7 @@ pub(crate) fn net_properties(
         return rows;
     }
     // В компактном IPC-снимке могут отсутствовать словари отдельных объектов.
-    let Some(path) = host.document_path(host.tab_id()) else {
+    let Some(path) = path() else {
         return vec![];
     };
     if !path

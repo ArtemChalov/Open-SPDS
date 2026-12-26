@@ -500,80 +500,114 @@ impl Mark {
 }
 
 #[derive(PartialEq)]
-struct Selection {
+pub(crate) struct Selection {
     revision: u64,
     handles: Vec<Handle>,
     marks: Vec<Mark>,
     sources: Vec<series::Mark>,
     axes: Vec<crate::axis::Axis>,
     grids: Vec<crate::axis::grid::Grid>,
+    leaders: Vec<crate::leader::Leader>,
     plans: Vec<plan::net::Plan>,
-    rows: Vec<Section>,
+    pub(crate) rows: Vec<Section>,
 }
 
 impl Selection {
     fn read(host: &mut dyn HostApi, revision: u64) -> Result<Self, String> {
         let handles = host.selection();
+        let enabled = series::source::enabled(host);
+        Ok(Self::from_document(
+            host.document(),
+            revision,
+            handles,
+            enabled,
+            |path, key| host.read_xrecord(path, key),
+            || host.document_path(host.tab_id()),
+        ))
+    }
+
+    pub(crate) fn from_document(
+        doc: &ocs_plugin_api::host::Document,
+        revision: u64,
+        handles: Vec<Handle>,
+        enabled: bool,
+        read: impl Fn(&[&str], &str) -> Result<Vec<ocs_plugin_api::host::XRecordEntry>, String>,
+        path: impl FnOnce() -> Option<std::path::PathBuf>,
+    ) -> Self {
         let mut marks = vec![];
         let mut originals = vec![];
-        for chunk in handles.chunks(256) {
-            for entry in host.entities_batch(chunk)? {
-                if let Some(e @ E::LwPolyline(_)) = &entry {
-                    if e.common().extended_data.get_record("SPDS.NET").is_some() {
-                        originals.push(e.common().handle);
+        for h in &handles {
+            match doc.get_entity(*h) {
+                Some(E::LwPolyline(p))
+                    if p.common.extended_data.get_record("SPDS.NET").is_some() =>
+                {
+                    originals.push(*h)
+                }
+                Some(E::Insert(i)) if i.block_name.starts_with(series::PREFIX) => {
+                    if let Some(m) = series::Mark::read_block(doc, i) {
+                        marks.push(Mark::Series(m))
                     }
-                    continue;
                 }
-                let Some(E::Insert(i)) = entry else { continue };
-                if let Some(m) = Mark::read(host, &i) {
-                    marks.push(m)
+                Some(E::Insert(i)) if i.block_name.starts_with(plan::PREFIX) => {
+                    if let Some(m) = plan::Mark::read_block(doc, i) {
+                        marks.push(Mark::Plan(m))
+                    }
                 }
+                _ => {}
             }
         }
+        let editable = |h| {
+            let e = doc.get_entity(h)?;
+            (!doc.layers.get(&e.common().layer)?.is_locked()).then_some(e)
+        };
         let mut rows = if marks.is_empty() {
             vec![]
         } else {
-            let fonts = Font::choices(host);
+            let fonts = Font::for_doc(doc);
             sections(
                 &marks.iter().map(Mark::values).collect::<Vec<_>>(),
                 &fonts,
-                style::Catalog::load(host, &fonts).as_ref(),
+                style::Catalog::from_reader(&fonts, read).as_ref(),
             )
         };
         let mut sources = vec![];
         let mut axes = vec![];
         let mut grids = vec![];
+        let mut leaders = vec![];
         let mut plans = vec![];
         if !originals.is_empty() {
-            if series::source::enabled(host) {
+            if enabled {
+                leaders = originals
+                    .iter()
+                    .filter_map(|&h| crate::leader::read(doc, editable(h)?))
+                    .collect();
+                if !leaders.is_empty() {
+                    rows.push(crate::leader::section(doc, &leaders));
+                }
                 grids = originals
                     .iter()
-                    .filter_map(|&h| crate::axis::grid::load(host, h))
+                    .filter_map(|&h| crate::axis::grid::read(doc, editable(h)?))
                     .collect();
                 if !grids.is_empty() {
-                    rows.push(crate::axis::grid::section(&grids));
+                    rows.push(crate::axis::grid::section(doc, &grids));
                 }
                 axes = originals
                     .iter()
-                    .filter_map(|&h| crate::axis::load(host, h))
+                    .filter_map(|&h| crate::axis::read(doc, editable(h)?))
                     .collect();
                 if !axes.is_empty() {
-                    rows.push(crate::axis::section(
-                        host.document(),
-                        &axes,
-                        &Font::choices(host),
-                    ));
+                    rows.push(crate::axis::section(doc, &axes, &Font::for_doc(doc)));
                 }
                 plans = originals
                     .iter()
-                    .filter_map(|&h| plan::net::load(host, h))
+                    .filter_map(|&h| plan::net::read(doc, editable(h)?))
                     .collect();
                 if !plans.is_empty() {
-                    rows.push(plan_section(&plans, &Font::choices(host)));
+                    rows.push(plan_section(&plans, &Font::for_doc(doc)));
                 }
                 sources = originals
                     .iter()
-                    .filter_map(|&h| series::source::load(host, h))
+                    .filter_map(|&h| series::net::read(doc, editable(h)?).ok().flatten())
                     .collect();
             }
             if !sources.is_empty() {
@@ -581,7 +615,7 @@ impl Selection {
                     .iter()
                     .map(series::Mark::source_values)
                     .collect::<Vec<_>>();
-                let mut section = net_section(&list, &Font::choices(host), false);
+                let mut section = net_section(&list, &Font::for_doc(doc), false);
                 section.id = "net_source".into();
                 section.rows.retain(|r| r.id != "scale");
                 for row in &mut section.rows {
@@ -635,23 +669,52 @@ impl Selection {
                     }
                 }
                 rows.push(section);
-            } else if plans.is_empty() && axes.is_empty() && grids.is_empty() {
-                let list = crate::graphics::net_properties(host, &originals);
+            } else if plans.is_empty() && axes.is_empty() && grids.is_empty() && leaders.is_empty()
+            {
+                let list = crate::graphics::net_properties(doc, path, &originals);
                 if !list.is_empty() {
                     rows.push(net_section(&list, &[], true));
                 }
             }
         }
-        Ok(Self {
+        Self {
             revision,
             handles,
             sources,
             plans,
             axes,
             grids,
+            leaders,
             marks,
             rows,
-        })
+        }
+    }
+
+    pub(crate) fn single(&self) -> Option<crate::grips::Selected> {
+        use crate::grips::Selected as S;
+        if self.handles.len() != 1 {
+            return None;
+        }
+        if let Some(m) = self.marks.first() {
+            return Some(match m {
+                Mark::Series(m) => S::Level(m.clone()),
+                Mark::Plan(m) => S::Plan(m.clone()),
+            });
+        }
+        self.sources
+            .first()
+            .cloned()
+            .map(S::Level)
+            .or_else(|| self.plans.first().cloned().map(S::PlanNet))
+            .or_else(|| self.axes.first().cloned().map(S::Axis))
+            .or_else(|| self.grids.first().cloned().map(S::Grid))
+            .or_else(|| self.leaders.first().cloned().map(S::Leader))
+    }
+
+    pub(crate) fn grip_points(&self) -> Vec<ocs_plugin_api::host::PluginGripBased> {
+        self.single()
+            .map(|m| m.grip_points(!self.sources.is_empty()))
+            .unwrap_or_default()
     }
 
     fn edit(
@@ -676,6 +739,9 @@ impl Selection {
             return Err(STALE.into());
         }
         let fonts = Font::choices(host);
+        if section == "leaders" {
+            return crate::leader::edit_property(host, &self.leaders, field, value);
+        }
         if section == "axis_grid" {
             return crate::axis::grid::edit_property(host, &self.grids, field, value);
         }
@@ -778,6 +844,14 @@ pub(crate) struct Palette {
     tabs: HashMap<u64, Selection>,
 }
 impl Palette {
+    pub(crate) fn replace(&mut self, tab: u64, next: Option<Selection>) {
+        if let Some(next) = next.filter(|s| !s.rows.is_empty()) {
+            self.tabs.insert(tab, next);
+        } else {
+            self.tabs.remove(&tab);
+        }
+    }
+
     fn refresh(&mut self, host: &mut dyn HostApi, tab: u64, rev: u64, force: bool) {
         if host.tab_id() != tab {
             return;
@@ -831,7 +905,9 @@ impl Palette {
                 if let Err(e) = selected.edit(host, section_id, row_id, targets, value) {
                     host.push_error(&e)
                 }
-                self.refresh(host, *tab_id, *revision, true);
+                if host.plugin_request_sender().is_none() {
+                    self.refresh(host, *tab_id, *revision, true);
+                }
             }
             N::DrawingChanged { tab_id, .. } => {
                 if let Some(s) = self.tabs.get(tab_id) {

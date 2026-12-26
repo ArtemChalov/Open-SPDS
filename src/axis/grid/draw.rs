@@ -58,6 +58,7 @@ impl Grid {
         let k = self.a().factor();
         let mid = (a + b) * 0.5;
         let angular = self.polar && i == 0;
+        let style = if angular { &self.angular } else { &self.linear };
         let (from, to, pos, u, v, start, end, label) = if angular {
             let r = self.last(1) + d;
             let pt = |t| offset(self.origin, self.ray(t), r);
@@ -72,7 +73,7 @@ impl Grid {
                 self.ray(mid),
                 tangent(a),
                 tangent(b),
-                format!("{}°", rounded(b - a)),
+                format!("{}°", style.label(b - a)),
             )
         } else {
             let u = if self.polar {
@@ -87,11 +88,7 @@ impl Grid {
             };
             let pt = |t| offset(offset(self.origin, u, t), v, d);
             parts.push(json!({"kind":"line","a":pt(a),"b":pt(b)}));
-            let label = if self.ticks {
-                rounded(b - a)
-            } else {
-                format!("{:.2}", b - a)
-            };
+            let label = style.label(b - a);
             (pt(a), pt(b), pt(mid), u, v, u, u, label)
         };
         let mut text_dir = angle(u).to_degrees().rem_euclid(180.);
@@ -103,19 +100,19 @@ impl Grid {
         } else {
             1.
         };
-        let text = offset(pos, v, sign * 1.9 * k);
+        let text = offset(pos, v, sign * (style.height / 2. + 0.65) * k);
         parts.push(
-            json!({"kind":"text","at":text,"height":2.5*k,"rotation_deg":text_dir,"value":label,
-        "style":self.a().font.name,"anchor":"middle_center"}),
+            json!({"kind":"text","at":text,"height":style.height*k,"rotation_deg":text_dir,"value":label,
+        "style":if style.font.is_empty(){&self.a().font.name}else{&style.font},"anchor":"middle_center"}),
         );
         for (p, t, sign) in [(from, start, 1.), (to, end, -1.)] {
-            if self.ticks && !angular {
+            if style.ticks {
                 let diag = rotate(t, PI / 4.);
                 parts.push(
                     json!({"kind":"line","a":offset(p,diag,-1.7*k),"b":offset(p,diag,1.7*k)}),
                 );
             } else {
-                let back = offset(p, t, sign * 2.5 * k);
+                let back = offset(p, t, sign * style.arrow * k);
                 parts.push(json!({"kind":"fill","points":[p,offset(back,normal(t),0.4*k),offset(back,normal(t),-0.4*k)]}));
             }
         }
@@ -136,12 +133,28 @@ impl Grid {
             if d.total {
                 self.dimension(i, 0., self.last(i), d.reach() * k, parts);
             }
+            if self.dim_color != 0 && d.reach() > 0. {
+                for j in 0..self.rows[i].len() {
+                    let (p, u) = self.base(i, j);
+                    parts.push(json!({"kind":"line","a":p,"b":offset(p,u,d.reach()*k)}));
+                }
+            }
             if self.polar && i == 1 && d.reach() > 0. {
                 parts.push(json!({"kind":"line","a":self.origin,"b":offset(self.origin,normal(self.ray(0.)),(d.reach()+2.)*k)}));
             }
         }
     }
     pub(crate) fn graphics(&self, rev: Option<u64>) -> Value {
+        let normal = self.render(rev, false);
+        // Когда бумажный масштаб мал, одна марка может занять до 96 частей.
+        // Четыре точных четверти окружности сохраняют радиус и положение.
+        if Self::fits(&normal) {
+            normal
+        } else {
+            self.render(rev, true)
+        }
+    }
+    fn render(&self, rev: Option<u64>, compact: bool) -> Value {
         let mut parts = vec![];
         let mut details = vec![];
         for i in 0..2 {
@@ -157,25 +170,39 @@ impl Grid {
                     "start_deg":start,"end_deg":start+self.last(0)}),
                     );
                 }
-                details.append(m.graphics(None)["parts"].as_array_mut().unwrap());
+                details.append(
+                    m.graphics_with_arc_limit(None, if compact { 4 } else { 96 })["parts"]
+                        .as_array_mut()
+                        .unwrap(),
+                );
             }
         }
+        let begin = details.len();
         self.dimensions(&mut details);
-        // API 100 передаёт тип линии владельца оформлению при печати.
+        if self.dim_color != 0 {
+            for p in &mut details[begin..] {
+                p["color"] = json!(self.dim_color);
+            }
+        }
+        // API 102 передаёт тип линии владельца оформлению при печати.
         // Короткие участки сохраняют сплошную размерную линию. При
         // больших пролётах приоритет имеет показ всех осей и размеров.
-        let mut split = Vec::new();
-        let limit = self.a().paper * 19.;
-        for part in &details {
-            solid_parts(part, limit, &mut split);
-            if split.len() + parts.len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS {
-                break;
-            }
-        }
-        if split.len() + parts.len() <= ocs_plugin_api::ops::MAX_GRAPHICS_PARTS {
-            parts.extend(split);
+        if compact {
+            parts.extend(details)
         } else {
-            parts.extend(details);
+            let mut split = Vec::new();
+            let limit = self.a().paper * 19.;
+            for part in &details {
+                solid_parts(part, limit, &mut split);
+                if split.len() + parts.len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS {
+                    break;
+                }
+            }
+            if split.len() + parts.len() <= ocs_plugin_api::ops::MAX_GRAPHICS_PARTS {
+                parts.extend(split);
+            } else {
+                parts.extend(details);
+            }
         }
         let mut v =
             json!({"owner":format!("{:X}",self.handle.value()),"mode":"replace","parts":parts});
@@ -230,7 +257,7 @@ impl Grid {
         }
         wires
     }
-    pub(crate) fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self) -> Vec<PluginGripBased> {
         use PluginGripShape::*;
         let k = self.a().factor();
         let mut grips = Vec::new();
@@ -300,7 +327,7 @@ impl Grid {
                 add(id + 6, end.outer, end.bend, None, Circle);
             }
         }
-        host.set_plugin_grips_based(crate::MANIFEST.id, grips)
+        grips
     }
     pub(crate) fn accepts(&self, e: &CustomGripEvent) -> bool {
         e.anchor == Some(self.handle)
@@ -366,6 +393,7 @@ impl Grid {
             }
         }
         next.validate().ok()?;
+        next.spacing(Some(self)).ok()?;
         Some(next)
     }
     pub(crate) fn preview(&self, e: &CustomGripEvent) -> Vec<PreviewWire> {
@@ -379,13 +407,6 @@ impl Grid {
             .write(host, Some(self))
     }
 }
-fn rounded(v: f64) -> String {
-    format!("{:.6}", v)
-        .trim_end_matches('0')
-        .trim_end_matches('.')
-        .into()
-}
-
 // Деление касается только графики, записанные в DWG точки и дуги точны.
 fn solid_parts(v: &Value, limit: f64, out: &mut Vec<Value>) {
     let count = |length: f64| (length / limit).ceil().clamp(1., 64.) as usize;
@@ -396,7 +417,10 @@ fn solid_parts(v: &Value, limit: f64, out: &mut Vec<Value>) {
         let n = count(norm(d));
         let p = |i: usize| offset(a, d, i as f64 / n as f64);
         for i in 0..n {
-            out.push(json!({"kind":"line","a":p(i),"b":p(i+1)}));
+            let mut line = v.clone();
+            line["a"] = json!(p(i));
+            line["b"] = json!(p(i + 1));
+            out.push(line);
         }
     } else if v["kind"] == "arc" {
         let start = v["start_deg"].as_f64().unwrap();

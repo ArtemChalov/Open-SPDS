@@ -27,6 +27,7 @@ enum Event {
 }
 
 struct Job {
+    baseline: super::movement::Baseline,
     tab: u64,
     host: Box<dyn PluginRequestSender>,
     changed: Option<BTreeSet<u64>>,
@@ -45,9 +46,19 @@ pub(crate) fn request(
     host: &dyn PluginRequestSender,
     make: impl Fn() -> Req,
 ) -> Result<Resp, String> {
+    request_while(host, make, || true)
+}
+pub(crate) fn request_while(
+    host: &dyn PluginRequestSender,
+    make: impl Fn() -> Req,
+    current: impl Fn() -> bool,
+) -> Result<Resp, String> {
     for delay in [0, 10, 40, 120, 300, 500] {
         if delay != 0 {
             std::thread::sleep(Duration::from_millis(delay));
+        }
+        if !current() {
+            return Err("Выделение изменилось".into());
         }
         match host.request(make()).map_err(|e| e.to_string())? {
             Resp::Error(e) if delay < 500 && e.contains("cannot be served inline") => continue,
@@ -203,6 +214,44 @@ pub(super) fn written(mark: &Mark, handle: &str) -> Option<(u64, Value)> {
     Some((owner, item))
 }
 
+fn owner_graphics(
+    doc: &ocs_plugin_api::host::Document,
+    e: &ocs_plugin_api::host::EntityType,
+    rev: Option<u64>,
+) -> Option<Value> {
+    if let Ok(Some(mark)) = net::read(doc, e) {
+        Some(graphics(&mark, rev))
+    } else if let Some(mark) = crate::level::plan::net::read(doc, e) {
+        Some(mark.graphics(rev))
+    } else if let Some(leader) = crate::leader::read(doc, e) {
+        Some(leader.graphics(rev))
+    } else if let Some(axis) = crate::axis::read(doc, e) {
+        Some(axis.graphics(rev))
+    } else {
+        crate::axis::grid::read(doc, e).map(|grid| grid.graphics(rev))
+    }
+}
+
+// В режиме --serve цикл редактора между строками stdin может стоять.
+// Команда заканчивается после подтверждения пакетов текущего документа.
+pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
+    let doc = host.document();
+    let items = doc
+        .model_space_entities()
+        .filter_map(|e| Some((e.common().handle.value(), owner_graphics(doc, e, None)?)))
+        .collect::<Vec<_>>();
+    let mut owners = BTreeSet::new();
+    if send(
+        |req| host.op_invoke(req),
+        OP_GRAPHICS_SET,
+        items,
+        &mut owners,
+    )? {
+        host.bump_geometry();
+    }
+    Ok(owners.len())
+}
+
 impl Job {
     fn update(&self, shown: &mut Shown) -> Result<(), String> {
         let host = self.host.as_ref();
@@ -229,25 +278,21 @@ impl Job {
         };
         let page: ocs_plugin_api::drawing::DrawingPage =
             serde_json::from_str(summary_json).map_err(|e| e.to_string())?;
+        let mut baseline = None;
         let mut owners = BTreeMap::new();
         if !page.objects.is_empty() {
             let Resp::Document(doc) = request(host, || Req::DocumentSnapshot)? else {
                 return Err("Не удалось получить данные отметок".into());
             };
+            baseline = Some(super::movement::Snapshot::read(&doc));
             // drawing.read ещё не отдаёт словарь полилинии с XRecord.
             for e in doc.model_space_entities() {
                 let h = e.common().handle.value();
                 if self.changed.as_ref().is_some_and(|ids| !ids.contains(&h)) {
                     continue;
                 }
-                if let Ok(Some(mark)) = net::read(&doc, e) {
-                    owners.insert(h, graphics(&mark, page.rev));
-                } else if let Some(mark) = crate::level::plan::net::read(&doc, e) {
-                    owners.insert(h, mark.graphics(Some(page.rev)));
-                } else if let Some(axis) = crate::axis::read(&doc, e) {
-                    owners.insert(h, axis.graphics(Some(page.rev)));
-                } else if let Some(grid) = crate::axis::grid::read(&doc, e) {
-                    owners.insert(h, grid.graphics(Some(page.rev)));
+                if let Some(item) = owner_graphics(&doc, e, Some(page.rev)) {
+                    owners.insert(h, item);
                 }
             }
         }
@@ -274,6 +319,9 @@ impl Job {
         )?;
         // BumpGeometry сам меняет номер геометрии, который редактор сверяет
         // при завершении сохранения. Повторный ответ без изменений пропускаем.
+        if let Some(snapshot) = baseline {
+            let _ = self.baseline.set(std::sync::Arc::new(snapshot));
+        }
         if updated || cleared {
             request(host, || Req::BumpGeometry)?;
         }
@@ -308,8 +356,14 @@ fn run(rx: mpsc::Receiver<Event>) {
         for (tab, mut job) in latest {
             let shown = tabs.entry(tab).or_default();
             let mut answer = job.update(shown);
-            if matches!(&answer,Err(e) if e.starts_with("StaleRevision:") || e.starts_with("UnknownHandle:"))
-            {
+            // Серия ERASE/отмена/OOPS может сменить документ несколько раз
+            // за один проход. На устаревшей ревизии запрашиваем новый снимок.
+            for delay in [0, 10, 40, 120] {
+                if !matches!(&answer,Err(e) if e.starts_with("StaleRevision:") || e.starts_with("UnknownHandle:"))
+                {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(delay));
                 job.changed = None;
                 answer = job.update(shown);
             }
@@ -374,7 +428,13 @@ impl Display {
             std::thread::spawn(move || run(rx));
             tx
         });
-        let _ = queue.send(Event::Refresh(Job { tab, host, changed }));
+        let baseline = self.movement.invalidate(tab);
+        let _ = queue.send(Event::Refresh(Job {
+            tab,
+            host,
+            changed,
+            baseline,
+        }));
     }
 }
 #[cfg(test)]

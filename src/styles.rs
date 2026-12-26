@@ -1,4 +1,4 @@
-//! Общий редактор стилей чертежа. Обе вкладки работают с черновиками до ОК.
+//! Общий редактор стилей чертежа. Все вкладки работают с черновиками до ОК.
 use crate::{
     axis::editor as axes,
     form::{self, Values},
@@ -19,7 +19,20 @@ use std::{
 pub(crate) const COMMAND: &str = "SPDS_STYLE";
 const SAVE: &str = "SPDS_STYLE_APPLY";
 const TABS: &str = "style_page";
-const LABELS: [&str; 2] = ["Стили осей", "Стиль отметок"];
+const LABELS: [&str; 5] = [
+    "Стили осей",
+    "Стиль отметок",
+    "Массив координационных осей",
+    "Массив полярных осей",
+    "Выноски",
+];
+const HINTS: [&str; 5] = [
+    form::HINT,
+    LEVEL_HINT,
+    "rect_hint",
+    "polar_hint",
+    "lead_hint",
+];
 const LEVEL_HINT: &str = "level_hint";
 static PENDING: LazyLock<Mutex<HashMap<u64, Changes>>> = LazyLock::new(Default::default);
 
@@ -30,6 +43,9 @@ struct Changes {
 
 impl Changes {
     fn apply(self, host: &mut dyn HostApi) -> Result<(), String> {
+        if let Some(levels) = &self.levels {
+            levels.check(host)?;
+        }
         let axes_changed = self.axes.is_some();
         if let Some(change) = self.axes {
             change.save(host)?;
@@ -94,8 +110,8 @@ fn message(id: &str, text: &str) -> C {
     }
 }
 
-fn page_error(page: usize, text: String) -> Reply {
-    let hint = if page == 0 { form::HINT } else { LEVEL_HINT };
+pub(crate) fn page_error(page: usize, text: String) -> Reply {
+    let hint = HINTS[page];
     Reply::UpdateValues(
         [
             (
@@ -127,6 +143,19 @@ impl Editor {
             Ok(levels) => levels.controls(values, LEVEL_HINT),
             Err(reason) => vec![message(LEVEL_HINT, reason)],
         };
+        let mut pages = vec![C::column(axis_controls), C::column(levels)];
+        for i in 0..2 {
+            let page = self
+                .axes
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|a| a.grid_page(i, &mut form));
+            pages.push(page.unwrap_or_else(|reason| message(HINTS[2 + i], &reason)));
+        }
+        pages.push(match &self.axes {
+            Ok(axes) => axes.leader_page(&mut form),
+            Err(e) => message("lead_hint", e),
+        });
         form.title = "Редактор стилей".into();
         form.width(820.)
             .submit_label("ОК")
@@ -135,7 +164,7 @@ impl Editor {
             .with_control(C::Tabs {
                 id: TABS.into(),
                 labels: LABELS.map(String::from).to_vec(),
-                pages: vec![C::column(axis_controls), C::column(levels)],
+                pages,
                 default_index: page,
             })
     }
@@ -146,10 +175,10 @@ impl Editor {
             axes: None,
             levels: None,
         };
-        if let Ok(axes) = &self.axes {
+        if let Ok(axes) = &mut self.axes {
             match axes.changes(values) {
                 Ok(change) => changes.axes = change,
-                Err(e) => return page_error(0, e),
+                Err((page, e)) => return page_error(page, e),
             }
         }
         if let Ok(levels) = &self.levels {
@@ -191,6 +220,24 @@ impl InteractiveCommand for Editor {
         let Ok(axes) = &mut self.axes else {
             return Reply::None;
         };
+        if e.control_id.starts_with("lead_") {
+            return match axes.leader_action(&e) {
+                Ok(Some(r)) => r,
+                Ok(None) => Reply::ReplaceDialog(Box::new(self.dialog(4, &e.current_values))),
+                Err((page, err)) => page_error(page, err),
+            };
+        }
+        for (i, prefix) in ["rect_", "polar_"].into_iter().enumerate() {
+            if e.control_id.starts_with(prefix) {
+                return match axes.grid_action(i, &e) {
+                    Ok(Some(reply)) => reply,
+                    Ok(None) => {
+                        Reply::ReplaceDialog(Box::new(self.dialog(i + 2, &e.current_values)))
+                    }
+                    Err((page, err)) => page_error(page, err),
+                };
+            }
+        }
         match axes.action(&e) {
             Some(reply) => reply,
             None => Reply::ReplaceDialog(Box::new(self.dialog(0, &e.current_values))),

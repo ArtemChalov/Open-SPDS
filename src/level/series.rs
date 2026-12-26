@@ -49,7 +49,10 @@ impl Format {
     }
 
     pub(super) fn defaults(host: &dyn HostApi, fonts: &[Font], key: &str) -> Self {
-        let saved = host.read_xrecord(PATH, key).unwrap_or_default();
+        Self::from_defaults(host.read_xrecord(PATH, key).unwrap_or_default(), fonts)
+    }
+
+    pub(super) fn from_defaults(saved: Vec<XRecordEntry>, fonts: &[Font]) -> Self {
         let (height, digits, name) = match saved.as_slice() {
             [XRecordEntry {
                 value: XRecordValue::Double(h),
@@ -815,6 +818,9 @@ const SIDE: u64 = 14;
 
 impl Mark {
     pub(crate) fn read(host: &dyn HostApi, i: &Insert) -> Option<Self> {
+        Self::read_block(host.document(), i)
+    }
+    pub(crate) fn read_block(doc: &ocs_plugin_api::host::Document, i: &Insert) -> Option<Self> {
         if !i.block_name.starts_with(PREFIX)
             || i.column_count > 1
             || i.row_count > 1
@@ -826,7 +832,6 @@ impl Mark {
         {
             return None;
         }
-        let doc = host.document();
         let b = doc.block_records.get(&i.block_name)?;
         let locked = |l: &str| doc.layers.get(l).is_some_and(|l| l.is_locked());
         if b.flags.is_xref
@@ -885,7 +890,7 @@ impl Mark {
         {
             return None;
         }
-        let font = Font::choices(host)
+        let font = Font::for_doc(doc)
             .into_iter()
             .find(|f| f.name.eq_ignore_ascii_case(&a.text_style))?;
         Some(Self {
@@ -900,12 +905,11 @@ impl Mark {
             data,
         })
     }
-    pub(crate) fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self, original: bool) -> Vec<PluginGripBased> {
         let [x, y, z] = self.origin;
         let g = self.geometry();
         let [[u, v], [w, _]] = g.lines[2];
         let tip = [u, y, z];
-        let original = self.is_original(host);
         let mut list = vec![];
         for (grip_id, point, axis, drafting_base) in [
             (BASE, [x, y, z], None, None),
@@ -957,12 +961,12 @@ impl Mark {
                 drafting_base: Some([u, v, z]),
             });
         }
-        host.set_plugin_grips_based(crate::MANIFEST.id, list)
+        list
     }
     pub(crate) fn accepts(&self, e: &CustomGripEvent) -> bool {
         e.anchor == Some(self.handle) && matches!(e.grip_id, BASE | TIP | SHELF | SIDE)
     }
-    fn is_original(&self, host: &dyn HostApi) -> bool {
+    pub(crate) fn is_original(&self, host: &dyn HostApi) -> bool {
         self.data.net.is_some()
             && matches!(
                 host.document().get_entity(self.handle),

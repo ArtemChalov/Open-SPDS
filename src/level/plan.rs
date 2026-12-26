@@ -134,6 +134,12 @@ pub(crate) struct Mark {
 }
 impl Mark {
     pub(crate) fn read(host: &dyn HostApi, insert: &Insert) -> Option<Self> {
+        Self::read_block(host.document(), insert)
+    }
+    pub(crate) fn read_block(
+        doc: &ocs_plugin_api::host::Document,
+        insert: &Insert,
+    ) -> Option<Self> {
         if !insert.block_name.starts_with(PREFIX)
             || insert.is_minsert()
             || insert.normal != Vector3::UNIT_Z
@@ -144,7 +150,6 @@ impl Mark {
         {
             return None;
         }
-        let doc = host.document();
         let b = doc.block_records.get(&insert.block_name)?;
         let locked = |layer: &str| doc.layers.get(layer).is_some_and(|l| l.is_locked());
         let base = P::from(insert.insert_point).pt(insert.insert_point.z);
@@ -190,7 +195,7 @@ impl Mark {
         if count != 4 || size.0 <= 0. || size.1 <= 0. || !(0.01..=1000.).contains(&height) {
             return None;
         }
-        let font = Font::choices(host)
+        let font = Font::for_doc(doc)
             .into_iter()
             .find(|f| f.name.eq_ignore_ascii_case(&t.style))?;
         let format = Format {
@@ -223,7 +228,7 @@ impl Mark {
         })
     }
 
-    pub(crate) fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self) -> Vec<PluginGripBased> {
         let p = P(self.base[0], self.base[1]) + P::at(self.angle) * self.size.0;
         let grip = PluginGrip {
             grip_id: ROTATE,
@@ -233,13 +238,10 @@ impl Mark {
             xy_plane: true,
             shape: PluginGripShape::Circle,
         };
-        host.set_plugin_grips_based(
-            crate::MANIFEST.id,
-            vec![PluginGripBased {
-                grip,
-                drafting_base: Some(self.base),
-            }],
-        )
+        vec![PluginGripBased {
+            grip,
+            drafting_base: Some(self.base),
+        }]
     }
     pub(crate) fn accepts(&self, event: &CustomGripEvent) -> bool {
         event.anchor == Some(self.handle) && event.grip_id == ROTATE

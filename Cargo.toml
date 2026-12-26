@@ -1,6 +1,6 @@
 [package]
 name = "spds"
-version = "0.2.24-beta"
+version = "0.3.1-dev"
 edition = "2021"
 publish = false
 # The complete plugin includes GPL-3.0-only components.
@@ -11,7 +11,7 @@ license = "GPL-3.0-only"
 crate-type = ["cdylib"]
 
 [dependencies]
-ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "e4841abad266ce73f888f4016f0619720153a885", features = ["host"] }
+ocs_plugin_api = { git = "https://github.com/HakanSeven12/OpenCADStudio", rev = "66a6ea7ef589772f7602a15c89427801c8c79af9", features = ["host"] }
 uuid = { version = "1", features = ["v4"] }
 fontdb = { version = "0.23", default-features = false, features = ["fs", "std"] }
 ttf-parser = "0.25"

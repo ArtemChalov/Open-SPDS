@@ -5,8 +5,10 @@ mod extra;
 mod form;
 mod graphics;
 mod grips;
+mod leader;
 mod level;
 mod ribbon;
+mod selection;
 mod styles;
 mod tools;
 
@@ -22,7 +24,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -32,6 +34,7 @@ static MANIFEST: PluginManifest = PluginManifest {
 #[derive(Default)]
 struct Spds {
     grips: grips::Grips,
+    observer: selection::Observer,
     properties: level::properties::Palette,
     display: level::series::display::Display,
 }
@@ -75,6 +78,12 @@ impl BuiltinPlugin for Spds {
         event: HostNotification,
     ) {
         self.display.notify(host, &event);
+        if self
+            .observer
+            .handle(host, &event, &mut self.properties, &mut self.grips)
+        {
+            return;
+        }
         self.properties.notify(host, &event);
         self.grips.notify(host, event);
     }
@@ -86,6 +95,7 @@ impl BuiltinPlugin for Spds {
         _point: [f64; 3],
     ) -> bool {
         axis::edit(host, handle)
+            || leader::edit(host, handle)
             || level::plan::edit(host, handle)
             || level::series::edit(host, handle)
     }
@@ -95,16 +105,28 @@ impl BuiltinPlugin for Spds {
         host: &mut dyn HostApi,
         event: CustomGripEvent,
     ) -> CustomGripResponse {
+        self.observer
+            .collect(host.tab_id(), &mut self.properties, &mut self.grips);
         self.grips.drag(host, event)
     }
 
     fn dispatch(&self, host: &mut dyn HostApi, cmd: &str) -> bool {
+        if cmd.eq_ignore_ascii_case("SPDS_REGEN") {
+            match level::series::display::regenerate(host) {
+                Ok(count) => {
+                    host.push_output(&format!("СПДС. Графика обновлена для {count} объектов."))
+                }
+                Err(e) => host.push_error(&format!("Не удалось обновить графику СПДС. {e}")),
+            }
+            return true;
+        }
         if cmd.eq_ignore_ascii_case("SPDS_DRAW_APPLY") {
             tools::apply(host);
             return true;
         }
         let kind = ribbon::Kind::lookup(cmd);
-        if axis::dispatch(host, cmd)
+        if leader::dispatch(host, cmd)
+            || axis::dispatch(host, cmd)
             || styles::dispatch(host, cmd)
             || level::plan::dispatch(host, cmd)
             || level::series::dispatch(host, cmd)
@@ -167,11 +189,23 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 3);
+    assert_eq!(groups.len(), 4);
     let expected = [
         (
             "Оси",
             vec![AXIS, "SPDS_ARC_AXIS", "SPDS_GRID", "SPDS_POLAR_GRID"],
+        ),
+        (
+            "Выноски",
+            vec![
+                "SPDS_POSITION",
+                "SPDS_LEADER",
+                "SPDS_LINEAR_MARK",
+                "SPDS_DETAIL_LEADER",
+                "SPDS_COMB",
+                "SPDS_CHAIN",
+                "SPDS_CUT_LEADER",
+            ],
         ),
         (
             "Отметки уровня",
@@ -207,6 +241,8 @@ fn release_ribbon_has_only_tested_commands() {
 
 #[test]
 fn release_manifest_matches_binary() {
+    assert_eq!(MANIFEST.api_version.major, 102);
+    assert_eq!(ApiVersion::CURRENT.major, MANIFEST.api_version.major);
     let manifest = include_str!("../plugin.toml");
     for expected in [
         format!("api_version = {}", ApiVersion::CURRENT.major),

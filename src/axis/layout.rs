@@ -5,33 +5,33 @@ use ocs_plugin_api::host::{
 };
 use serde_json::{json, Value};
 
-pub(super) fn offset(p: Pt, d: Pt, k: f64) -> Pt {
+pub(crate) fn offset(p: Pt, d: Pt, k: f64) -> Pt {
     [p[0] + d[0] * k, p[1] + d[1] * k, 0.]
 }
-pub(super) fn delta(a: Pt, b: Pt) -> Pt {
+pub(crate) fn delta(a: Pt, b: Pt) -> Pt {
     [b[0] - a[0], b[1] - a[1], 0.]
 }
-pub(super) fn norm(d: Pt) -> f64 {
+pub(crate) fn norm(d: Pt) -> f64 {
     d[0].hypot(d[1])
 }
-pub(super) fn unit(d: Pt) -> Pt {
+pub(crate) fn unit(d: Pt) -> Pt {
     offset([0.; 3], d, 1. / norm(d))
 }
-pub(super) fn dot(a: Pt, b: Pt) -> f64 {
+pub(crate) fn dot(a: Pt, b: Pt) -> f64 {
     a[0] * b[0] + a[1] * b[1]
 }
-pub(super) fn normal(d: Pt) -> Pt {
+pub(crate) fn normal(d: Pt) -> Pt {
     [-d[1], d[0], 0.]
 }
 
-pub(super) fn rotate(d: Pt, a: f64) -> Pt {
+pub(crate) fn rotate(d: Pt, a: f64) -> Pt {
     let (s, c) = a.sin_cos();
     [c * d[0] - s * d[1], s * d[0] + c * d[1], 0.]
 }
-pub(super) fn angle(d: Pt) -> f64 {
+pub(crate) fn angle(d: Pt) -> f64 {
     d[1].atan2(d[0])
 }
-pub(super) fn radial(a: f64) -> Pt {
+pub(crate) fn radial(a: f64) -> Pt {
     [a.cos(), a.sin(), 0.]
 }
 impl Axis {
@@ -140,7 +140,10 @@ impl Axis {
         offset(center, [1., 0., 0.], ink.offset * self.factor())
     }
     pub(crate) fn graphics(&self, rev: Option<u64>) -> Value {
-        // API 100 допускает единственный paper_anchor на весь объект.
+        self.graphics_with_arc_limit(rev, 96)
+    }
+    pub(super) fn graphics_with_arc_limit(&self, rev: Option<u64>, max_arcs: usize) -> Value {
+        // API 102 допускает единственный paper_anchor на весь объект.
         // Оба конца вычисляем в модели при текущем масштабе аннотаций.
         let mut parts = vec![];
         for tip in [self.tip(0), self.tip(1)] {
@@ -153,7 +156,7 @@ impl Axis {
                 let radius = self.radius * self.factor();
                 let count = (std::f64::consts::TAU * radius / (self.paper * 12.))
                     .ceil()
-                    .clamp(4., 96.) as usize;
+                    .clamp(4., max_arcs as f64) as usize;
                 let step = 360. / count as f64;
                 for i in 0..count {
                     parts.push(json!({"kind":"arc","center":tip.center,"radius":radius,
@@ -253,7 +256,7 @@ impl Axis {
         }
         wires
     }
-    pub(crate) fn publish(&self, host: &mut dyn HostApi) -> Result<(), String> {
+    pub(crate) fn grip_points(&self) -> Vec<PluginGripBased> {
         let mut grips = vec![];
         for i in 0..2 {
             let t = self.tip(i);
@@ -291,7 +294,7 @@ impl Axis {
                 drafting_base: Some(center),
             });
         }
-        host.set_plugin_grips_based(crate::MANIFEST.id, grips)
+        grips
     }
     pub(crate) fn accepts(&self, e: &CustomGripEvent) -> bool {
         e.anchor == Some(self.handle)

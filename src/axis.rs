@@ -15,11 +15,11 @@ use ocs_plugin_api::{
         EntityType as E, Handle, HostApi, XRecordEntry, XRecordValue,
     },
 };
-mod catalog;
+pub(crate) mod catalog;
 mod command;
 pub(crate) mod editor;
 pub(crate) mod grid;
-mod layout;
+pub(crate) mod layout;
 mod properties;
 #[cfg(test)]
 mod tests;
@@ -321,7 +321,7 @@ impl Axis {
     ) -> Result<(Vec<DrawingChange>, DrawingObject), String> {
         self.validate()?;
         let list = catalog::Catalog::load(host.document())?;
-        if list.current() != self.style {
+        if !list.styles.contains(&self.style) {
             return Err(STALE.into());
         }
         let pref = if catalog::id(&self.style) == "1" {
@@ -376,6 +376,9 @@ impl Axis {
         Ok((changes, object))
     }
     fn create(&self, host: &mut dyn HostApi) -> Result<(), String> {
+        if catalog::Catalog::load(host.document())?.current() != self.style {
+            return Err(STALE.into());
+        }
         let (mut changes, object) = self.object(host)?;
         changes.push(DrawingChange::Create(object));
         source::write(

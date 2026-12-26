@@ -27,27 +27,29 @@ const FIELDS: [(&str, &str, f64, f64); 11] = [
 ];
 pub(crate) struct Editor {
     before: Catalog,
+    grids: [Result<grid::styles::editor::Editor, String>; 2],
     draft: Catalog,
     selected: usize,
+    leaders: crate::leader::styles::Editor,
     used: HashSet<String>,
     fonts: Vec<String>,
     layers: Vec<String>,
 }
 
-pub(crate) struct Changes(Catalog, Catalog);
+pub(crate) struct Changes(Vec<(Catalog, Catalog)>);
 impl Changes {
     pub(crate) fn save(self, host: &mut dyn HostApi) -> Result<(), String> {
-        catalog::save(host, &self.0, &self.1)
+        catalog::save(host, &self.0)
     }
 }
-fn heading(text: &str) -> C {
+pub(crate) fn heading(text: &str) -> C {
     C::StyledText {
         text: text.into(),
         style: TextStyle::Strong,
         align_h: None,
     }
 }
-fn button(id: &str, label: &str) -> C {
+pub(crate) fn button(id: &str, label: &str) -> C {
     C::Button {
         id: id.into(),
         label: label.into(),
@@ -56,7 +58,7 @@ fn button(id: &str, label: &str) -> C {
         width: None,
     }
 }
-fn choice(id: &str, label: &str, options: Vec<String>, default_index: usize) -> C {
+pub(crate) fn choice(id: &str, label: &str, options: Vec<String>, default_index: usize) -> C {
     C::Choice {
         id: id.into(),
         label: label.into(),
@@ -64,7 +66,7 @@ fn choice(id: &str, label: &str, options: Vec<String>, default_index: usize) -> 
         default_index,
     }
 }
-fn colors() -> Vec<String> {
+pub(crate) fn colors() -> Vec<String> {
     let mut list = vec!["По слою".into()];
     for i in 1..=255 {
         list.push(match i {
@@ -80,7 +82,7 @@ fn colors() -> Vec<String> {
     }
     list
 }
-fn index(values: &Values, k: &str) -> Result<usize, String> {
+pub(crate) fn index(values: &Values, k: &str) -> Result<usize, String> {
     match values.get(k) {
         Some(V::Choice { index, .. }) => Ok(*index),
         _ => Err(INVALID.into()),
@@ -119,6 +121,9 @@ impl Editor {
             }
         }
         Ok(Self {
+            leaders: crate::leader::styles::Editor::new(host),
+            grids: [false, true]
+                .map(|polar| grid::styles::editor::Editor::new(doc, polar, &before)),
             draft: before.clone(),
             selected: before.active,
             before,
@@ -134,7 +139,17 @@ impl Editor {
         id(self.raw()) == "1" || get(self.raw(), "lc") != Ok("0")
     }
     fn removable(&self) -> bool {
-        !self.locked() && self.draft.active != self.selected && !self.used.contains(id(self.raw()))
+        !self.locked()
+            && self.draft.active != self.selected
+            && !self.used.contains(id(self.raw()))
+            && self.grids.iter().all(|result| {
+                result.as_ref().is_ok_and(|g| {
+                    g.draft
+                        .styles
+                        .iter()
+                        .all(|s| get(s, "as") != Ok(id(self.raw())))
+                })
+            })
     }
     pub(crate) fn dialog(&self) -> DialogDef {
         let s = self.raw();
@@ -320,12 +335,61 @@ impl Editor {
         }
         patch(s, &changes)
     }
-    pub(crate) fn changes(&self, v: &Values) -> Result<Option<Changes>, String> {
-        let mut after = self.draft.clone();
-        after.styles[self.selected] = self.parse(v)?;
-        Ok((after != self.before).then(|| Changes(self.before.clone(), after)))
+    pub(crate) fn grid_page(&self, i: usize, form: &mut DialogDef) -> Result<C, String> {
+        let grid = self.grids[i].as_ref().map_err(Clone::clone)?;
+        Ok(grid.controls(form, &self.draft))
     }
-
+    fn sync_grids(&mut self, v: &Values) -> Result<(), (usize, String)> {
+        self.leaders.sync(v).map_err(|err| (4, err))?;
+        for (i, result) in self.grids.iter_mut().enumerate() {
+            if let Ok(grid) = result {
+                grid.sync(v, &self.draft).map_err(|e| (i + 2, e))?;
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn changes(&mut self, v: &Values) -> Result<Option<Changes>, (usize, String)> {
+        self.sync_grids(v)?;
+        let mut after = self.draft.clone();
+        after.styles[self.selected] = self.parse(v).map_err(|e| (0, e))?;
+        let mut pairs = vec![(self.before.clone(), after)];
+        for g in self.grids.iter().flatten() {
+            pairs.push((g.before.clone(), g.draft.clone()))
+        }
+        pairs.extend(self.leaders.pairs());
+        Ok(pairs.iter().any(|(a, b)| a != b).then_some(Changes(pairs)))
+    }
+    pub(crate) fn leader_page(&self, d: &mut DialogDef) -> C {
+        self.leaders.controls(d)
+    }
+    pub(crate) fn leader_action(
+        &mut self,
+        e: &DialogEvent,
+    ) -> Result<Option<Reply>, (usize, String)> {
+        let v = &e.current_values;
+        self.draft.styles[self.selected] = self.parse(v).map_err(|err| (0, err))?;
+        self.sync_grids(v)?;
+        self.leaders
+            .action(&e.control_id, v)
+            .map(|update| update.map(Reply::UpdateValues))
+            .map_err(|err| (4, err))
+    }
+    pub(crate) fn grid_action(
+        &mut self,
+        i: usize,
+        e: &DialogEvent,
+    ) -> Result<Option<Reply>, (usize, String)> {
+        let v = &e.current_values;
+        self.draft.styles[self.selected] = self.parse(v).map_err(|e| (0, e))?;
+        self.sync_grids(v)?;
+        let Ok(grid) = &mut self.grids[i] else {
+            return Ok(Some(Reply::None));
+        };
+        let k = e.control_id.strip_prefix(grid.prefix).unwrap_or_default();
+        grid.action(k, v)
+            .map(|update| update.map(Reply::UpdateValues))
+            .map_err(|e| (i + 2, e))
+    }
     fn handle(&mut self, e: &DialogEvent) -> Result<Option<Reply>, String> {
         let v = &e.current_values;
         let key = e.control_id.as_str();
@@ -361,8 +425,11 @@ impl Editor {
         }
         Ok(None)
     }
-    // None означает, что после выбора стиля нужно заново собрать обе вкладки.
+    // None означает, что после выбора стиля нужно заново собрать вкладки.
     pub(crate) fn action(&mut self, e: &DialogEvent) -> Option<Reply> {
+        if let Err((page, message)) = self.sync_grids(&e.current_values) {
+            return Some(crate::styles::page_error(page, message));
+        }
         match self.handle(e) {
             Ok(reply) => reply,
             Err(error) => Some(Reply::UpdateValues(

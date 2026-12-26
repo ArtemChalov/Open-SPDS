@@ -8,7 +8,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check(proc, tmp):
@@ -96,6 +96,7 @@ def check(proc, tmp):
         assert not form, str(form and form["values"])[:600]
 
     def plot(name):
+        wait_graphics(send)
         clear()
         for ext in ("svg", "pdf"):
             path = out / (name+"."+ext)

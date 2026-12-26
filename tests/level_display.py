@@ -1,5 +1,5 @@
 """Исходные полилинии SPDS.NET. Нужны SPDS_NET_SAMPLE и SPDS_OCS_EXE."""
-from compatibility import run
+from compatibility import run, wait_graphics
 from pathlib import Path
 import json
 import os
@@ -27,6 +27,7 @@ def check(proc, tmp):
         return state()["selection"]
 
     def wait_window(box, expected):
+        wait_graphics(send)
         for _ in range(80):
             selected = window(box)
             if selected == expected:

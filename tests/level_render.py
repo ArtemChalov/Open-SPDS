@@ -1,4 +1,4 @@
-"""Display provider on API 93, using private copies only. See README for the environment variables."""
+"""Display provider on API 104, using private copies only. See README for the environment variables."""
 import json
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 SEVEN = {"2F4": "0,000", "2F8": "+3,509", "2FC": "+4,100", "300": "+9,764",
@@ -66,6 +66,7 @@ def check(proc, tmp, name, file, expected, coincident):
         raise AssertionError((name, row["handle"], scale, "shelf", sel))
 
     def verify(scale):
+        wait_graphics(send)
         wait_shelf(objects[0], scale)
         for row in objects:
             for part, x, y, d in probes(row, len(expected), scale):

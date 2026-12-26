@@ -107,6 +107,8 @@ impl Page {
     }
 }
 pub(crate) struct Editor {
+    kinds: &'static [Kind],
+    prefix: &'static str,
     pages: Vec<Result<Page, String>>,
     current: usize,
     fonts: Vec<String>,
@@ -118,10 +120,27 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
     if !k.font_keys().is_empty() {
         v.push(("th", "Высота текста", 0.01, 1000.))
     }
-    if matches!(k, Node | Room | Change) {
+    if matches!(k, Node | Room | Change) || k.views() {
         v.push(("sh", "Малый текст", 0.01, 1000.))
     }
     let dims: &[(&str, &str)] = match k {
+        Cut => &[
+            ("oh", "Смещение X"),
+            ("ov", "Смещение Y"),
+            ("m1", "Крайний штрих"),
+            ("m2", "Средний штрих"),
+            ("al", "Длина стрелки"),
+            ("ao", "Отступ стрелки"),
+            ("as", "Наконечник"),
+            ("tn", "Толщина штриха"),
+        ],
+        View => &[
+            ("al", "Длина стрелки"),
+            ("as", "Наконечник"),
+            ("oh", "Смещение X"),
+            ("ov", "Смещение Y"),
+        ],
+        Caption => &[],
         Node => &[("dm", "Диаметр")],
         Slope => &[
             ("as", "Стрелка"),
@@ -154,7 +173,7 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
         v.push((
             id,
             label,
-            if matches!(id, "oh" | "ov" | "ho" | "vo" | "oa") {
+            if matches!(id, "oh" | "ov" | "ho" | "vo" | "oa" | "ao") {
                 0.
             } else {
                 0.01
@@ -170,6 +189,11 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
 fn choices(k: Kind) -> Vec<(&'static str, &'static str, &'static [&'static str])> {
     let digits = &["0", "1", "2", "3", "4", "5", "6", "7", "8"][..];
     match k {
+        Cut => vec![(
+            "ta",
+            "Выравнивание",
+            &["По правому краю", "По левому краю", "По центру"],
+        )],
         Slope => vec![
             ("vt", "Обозначение угла", fields::UNITS),
             ("pr", "Точность", digits),
@@ -189,11 +213,14 @@ fn choices(k: Kind) -> Vec<(&'static str, &'static str, &'static [&'static str])
 fn first(id: &str) -> usize {
     usize::from(matches!(id, "rm" | "sp"))
 }
-fn key(k: &str) -> String {
-    format!("sign_{k}")
-}
+
 impl Editor {
-    pub(crate) fn new(host: &dyn HostApi) -> Self {
+    pub(crate) fn new(host: &dyn HostApi, views: bool) -> Self {
+        let (kinds, prefix) = if views {
+            (&VIEWS[..], "view_")
+        } else {
+            (&KINDS[..], "sign_")
+        };
         let doc = host.document();
         let mut layers = vec![catalog::CURRENT.to_string()];
         layers.extend(
@@ -204,8 +231,9 @@ impl Editor {
         );
         let samples = Font::for_doc(doc);
         let fonts = samples.iter().map(|f| f.name.clone()).collect();
-        let pages = KINDS
-            .into_iter()
+        let pages = kinds
+            .iter()
+            .copied()
             .map(|k| {
                 let c = k.catalog(doc)?;
                 Ok(Page {
@@ -217,6 +245,8 @@ impl Editor {
             })
             .collect();
         Self {
+            kinds,
+            prefix,
             pages,
             current: 0,
             fonts,
@@ -225,11 +255,13 @@ impl Editor {
         }
     }
     pub(crate) fn controls(&self, d: &mut DialogDef) -> C {
-        let k = KINDS[self.current];
+        let prefix = self.prefix;
+        let key = |key: &str| format!("{prefix}{key}");
+        let k = self.kinds[self.current];
         let kind = choice(
-            "sign_kind",
+            &key("kind"),
             "Вид обозначения",
-            KINDS.iter().map(|k| k.title().to_string()).collect(),
+            self.kinds.iter().map(|k| k.title().to_string()).collect(),
             self.current,
         );
         let hint = |s: &str| C::Label {
@@ -258,10 +290,10 @@ impl Editor {
                     height: Some(137.),
                 },
                 C::row(vec![
-                    button("sign_copy", "Создать копию"),
-                    button("sign_delete", "Удалить"),
+                    button(&key("copy"), "Создать копию"),
+                    button(&key("delete"), "Удалить"),
                 ]),
-                button("sign_default", "По умолчанию"),
+                button(&key("default"), "По умолчанию"),
                 heading("Образец"),
                 C::Sketch {
                     id: key("preview"),
@@ -286,7 +318,20 @@ impl Editor {
             ids.push(name.into());
             let target = if matches!(
                 name,
-                "oh" | "ov" | "ho" | "vo" | "mr" | "oa" | "tr" | "ml" | "as" | "el"
+                "oh" | "ov"
+                    | "ho"
+                    | "vo"
+                    | "mr"
+                    | "oa"
+                    | "tr"
+                    | "ml"
+                    | "as"
+                    | "el"
+                    | "al"
+                    | "ao"
+                    | "tn"
+                    | "m1"
+                    | "m2"
             ) || k == Range
             {
                 &mut global
@@ -343,7 +388,7 @@ impl Editor {
             vs.push(choice(&key(name), label, list, i))
         }
         vs.push(choice(
-            "sign_ci",
+            &key("ci"),
             "Цвет",
             colors(),
             if get("cm") == "192" {
@@ -380,7 +425,9 @@ impl Editor {
         ])
     }
     pub(crate) fn sync(&mut self, v: &Values) -> Result<(), String> {
-        let k = KINDS[self.current];
+        let prefix = self.prefix;
+        let key = |key: &str| format!("{prefix}{key}");
+        let k = self.kinds[self.current];
         let Ok(p) = &mut self.pages[self.current] else {
             return Ok(());
         };
@@ -400,7 +447,7 @@ impl Editor {
         {
             return Err("Задайте уникальное имя стиля длиной до 64 знаков.".into());
         }
-        let ci = index(v, "sign_ci")?;
+        let ci = index(v, &key("ci"))?;
         let mut changes = vec![
             ("nm", name.into()),
             ("an", usize::from(*an).to_string()),
@@ -453,29 +500,30 @@ impl Editor {
             .collect()
     }
     pub(crate) fn action(&mut self, id: &str, v: &Values) -> Result<Option<Values>, String> {
-        if id == "sign_kind" {
+        let prefix = self.prefix;
+        let key = |key: &str| format!("{prefix}{key}");
+        let action = id.strip_prefix(prefix).ok_or(MSG)?;
+        if action == "kind" {
             let i = index(v, id)?;
-            if i >= KINDS.len() {
+            if i >= self.kinds.len() {
                 return Err(MSG.into());
             }
             self.current = i;
             return Ok(None);
         }
         let p = self.pages[self.current].as_mut().map_err(|e| e.clone())?;
-        match id {
-            "sign_copy" => p.selected = p.draft.duplicate(p.selected)?,
-            "sign_delete" if p.free() => {
+        match action {
+            "copy" => p.selected = p.draft.duplicate(p.selected)?,
+            "delete" if p.free() => {
                 p.draft.styles.remove(p.selected);
                 if p.draft.active > p.selected {
                     p.draft.active -= 1
                 }
                 p.selected = p.draft.active
             }
-            "sign_delete" => {
-                return Err("Можно удалить только свободный пользовательский стиль.".into())
-            }
-            "sign_default" => p.draft.active = p.selected,
-            "sign_styles" => {
+            "delete" => return Err("Можно удалить только свободный пользовательский стиль.".into()),
+            "default" => p.draft.active = p.selected,
+            "styles" => {
                 let i = index(v, id)?;
                 if i >= p.draft.styles.len() {
                     return Err(MSG.into());
@@ -488,7 +536,7 @@ impl Editor {
                         (key("hint"), V::Text(String::new())),
                         (
                             key("preview"),
-                            V::Sketch(sketch(KINDS[self.current], p.raw(), &self.samples)),
+                            V::Sketch(sketch(self.kinds[self.current], p.raw(), &self.samples)),
                         ),
                     ]
                     .into(),
@@ -506,6 +554,7 @@ fn sketch(k: Kind, s: &str, fonts: &[Font]) -> Vec<S> {
     };
     let o = P(0., 0.);
     m.path = match k {
+        Cut => Path::new(vec![o, X * 20., P(20., 12.), P(44., 12.)], false),
         Room => Path::new(vec![o, P(50., 0.), P(50., 40.), P(0., 40.)], true),
         Range => Path::new(vec![X * (-15.), o, X * 15.], false),
         Fragment | End => Path::new(vec![o, X * 50.], false),
@@ -515,6 +564,9 @@ fn sketch(k: Kind, s: &str, fonts: &[Font]) -> Vec<S> {
     };
     m.resize();
     let setup = match k {
+        Cut => m.set("sm", "1").and_then(|_| m.set("sh", "2")),
+        Caption => m.set("v2", 1).and_then(|_| m.set("sh", "2")),
+        View => m.set("sh", "2"),
         Room => m.place(P(14., 8.)),
         Slope => m.place(P(13., 20.)),
         Fragment => m.set("fv", "Фрагмент").and_then(|_| m.place(P(25., 11.))),

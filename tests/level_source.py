@@ -1,4 +1,4 @@
-"""Native level polylines. Run on API 93 with SPDS_NET_SAMPLE and SPDS_OCS_EXE."""
+"""Native level polylines. Run on API 104 with SPDS_NET_SAMPLE and SPDS_OCS_EXE."""
 import json
 import os
 from pathlib import Path
@@ -6,7 +6,7 @@ import shutil
 import time
 import uuid
 
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check(proc, tmp):
@@ -63,7 +63,7 @@ def check(proc, tmp):
         assert old.keys() == lines().keys()
         assert all(abs(x-y) < 1e-6 for h, vs in lines().items()
                    for v, w in zip(vs, old[h]) for x, y in zip(v, w))
-        time.sleep(.25)
+        wait_graphics(send)
 
     assert json.loads(proc.stdout.readline())["ready"]
     source = Path(os.environ["SPDS_NET_SAMPLE"])

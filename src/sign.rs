@@ -19,6 +19,7 @@ mod command;
 mod draw;
 mod fields;
 mod geometry;
+pub(crate) mod native;
 pub(crate) mod styles;
 #[cfg(test)]
 mod tests;
@@ -40,23 +41,37 @@ pub(crate) enum Kind {
     Range,
     Room,
     Hole,
+    Cut,
+    View,
+    Caption,
 }
 use Kind::*;
 const KINDS: [Kind; 9] = [
     Node, Slope, End, Fragment, Change, Marker, Range, Room, Hole,
 ];
+const VIEWS: [Kind; 3] = [Cut, View, Caption];
+fn all_kinds() -> impl Iterator<Item = Kind> {
+    KINDS.into_iter().chain(VIEWS)
+}
 pub(crate) fn by_slot(slot: usize) -> Option<Kind> {
-    KINDS.into_iter().find(|k| k.slot() == slot)
+    all_kinds().find(|k| k.slot() == slot)
 }
 impl Kind {
+    fn views(self) -> bool {
+        VIEWS.contains(&self)
+    }
     fn slot(self) -> usize {
-        [13, 14, 33, 28, 32, 30, 31, 29, 15][self as usize]
+        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18][self as usize]
     }
     pub(crate) fn code(self) -> &'static str {
-        ["12", "13", "28", "30", "31", "32", "35", "29", "14"][self as usize]
+        [
+            "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17",
+        ][self as usize]
     }
     fn key(self) -> &'static str {
-        if self == Room {
+        if self == Caption {
+            "spds.net.viewlabel"
+        } else if self == Room {
             "spds.net.areamerker"
         } else {
             self.style_key()
@@ -73,6 +88,9 @@ impl Kind {
             "spds.net.allocationrange",
             "spds.net.areamarker",
             "spds.net.holefilling",
+            "spds.net.section",
+            "spds.net.view",
+            "spds.net.viewlable", // В каталоге и у владельца написание различается.
         ][self as usize]
     }
     fn title(self) -> &'static str {
@@ -86,6 +104,9 @@ impl Kind {
             "Диапазон распределения",
             "Обозначение помещения",
             "Заливка отверстий",
+            "Сечение/Разрез",
+            "Вид",
+            "Обозначение вида",
         ][self as usize]
     }
     fn cmd(self) -> &'static str {
@@ -99,10 +120,16 @@ impl Kind {
             "SPDS_RANGE",
             "SPDS_ROOM",
             "SPDS_HOLE",
+            "SPDS_SECTION",
+            "SPDS_VIEW",
+            "SPDS_VIEW_TITLE",
         ][self as usize]
     }
     fn base(self) -> &'static str {
         match self {
+ Cut=>"tp15|id16|nmСечение/Разрез|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|oh0.9|ov1.5|m110|m28|al10|ao2|tn0.5|ta1|sh2.5|as5|an1|us1|",
+ View=>"tp16|id17|nmВид|th3.5|sh2.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|ov0.9|oh1.5|al10|as5|an1|us1|",
+ Caption=>"tp17|id18|nmОбозначение вида|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|sh2.5|an1|us1|",
  Node=>"tp12|id13|nmОбозначение узла|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|sh2.5|dm12|an1|us1|",
  Slope=>"tp13|id14|nmОбозначение уклона|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|vt0|ov0.9|oh1.5|pr2|as3|an1|us1|",
  End=>"tp28|id33|nmКонечный маркер|ln*Текущий*|cm192|ci256|a13|a23|b13.5|b23.5|lc1|an1|us1|",
@@ -119,6 +146,7 @@ impl Kind {
     }
     fn font_keys(self) -> &'static [&'static str] {
         match self {
+            Cut | View | Caption => &["ts1", "ts2"],
             Node => &["tps1", "tps2"],
             Change | Room => &["ps1", "ps2"],
             Slope | Marker | Fragment => &["tps"],
@@ -127,6 +155,7 @@ impl Kind {
     }
     fn height(self) -> &'static str {
         match self {
+            Cut | View | Caption => "th1",
             Node => "tph1",
             Room | Change => "ph1",
             _ => "tph",
@@ -178,6 +207,9 @@ impl Sign {
     }
     fn from_style(k: Kind, style: &str, fonts: &[Font], paper: f64) -> Result<Self, String> {
         let raw=match k{
+ Cut=>"xd15|si16|pr|sm|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|dr5|x10.9|y11.5|x20.9|y21.5|ssTrue|anTrue|us1",
+ View=>"xd16|si17|pr|smA|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|x11.5|y10.9|anTrue|us1",
+ Caption=>"xd17|si18|pr|smА|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|v20|anTrue|us1",
  Node=>"xd12|si13|dm12|nn1|sn|tph13.5|tps10|tpr10|tph22.5|tps20|tpr20|anTrue|us1",
  Slope=>"xd13|si14|vr2|as3|pr2|vt0|op0|cv0|tpx0|tpy0|tpz0|tph3.5|tps0|tpr0|dx0|dy0|anTrue|us1",
  End=>"xd28|si33|st0|et0|a13|a23|b13.5|b23.5|anTrue|us1",
@@ -232,6 +264,17 @@ impl Sign {
             self.set(key, number(style, key)?)?
         }
         match k {
+            Cut | View | Caption => {
+                self.set("th2", number(style, "sh")?)?;
+                for (x, y) in match k {
+                    Cut => &[("x1", "y1"), ("x2", "y2")][..],
+                    View => &[("x1", "y1")],
+                    _ => &[],
+                } {
+                    self.set(x, number(style, "oh")?)?;
+                    self.set(y, number(style, "ov")?)?;
+                }
+            }
             Node => self.set("tph2", number(style, "sh")?)?,
             Change => {
                 self.set("ph2", number(style, "sh")?)?;
@@ -340,7 +383,7 @@ impl Sign {
                         || self.n("ms") <= 0.
                 }
                 Range => pts.len() != 3,
-                End => self.path.closed,
+                End | Cut => self.path.closed,
                 _ => pts.len() != 2,
             }
         {
@@ -366,7 +409,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
     else {
         return None;
     };
-    let k = KINDS.into_iter().find(|k| k.code() == n.to_string())?;
+    let k = all_kinds().find(|k| k.code() == n.to_string())?;
     if k.circle() != matches!(e, E::Circle(_)) || !matches!(e, E::Circle(_) | E::LwPolyline(_)) {
         return None;
     }
@@ -474,7 +517,11 @@ fn creation_records(doc: &CadDocument, cat: &Catalog, available: usize) -> Vec<D
         records.extend(cat.missing_defaults());
     }
     // Для предельной серии позиций приоритет имеет используемый стиль.
-    for k in KINDS {
+    for k in if VIEWS.iter().any(|k| k.slot() == cat.slot) {
+        &VIEWS[..]
+    } else {
+        &KINDS[..]
+    } {
         if records.len() >= available {
             break;
         }
@@ -655,6 +702,16 @@ impl AnchorHistory {
 }
 
 impl Anchors {
+    pub(crate) fn restore(&mut self, matrices: &native::Changes) {
+        for sign in &mut self.0 {
+            if let Some(matrix) = matrices.get(&sign.handle.value()) {
+                for p in &mut sign.path.pts {
+                    *p = native::original(matrix, *p);
+                }
+            }
+        }
+    }
+
     pub(crate) fn collect(&mut self, doc: &CadDocument, e: &E) {
         if let Some(m) = read(doc, e).filter(|m| matches!(m.kind, Slope | Fragment | Room | Range))
         {
@@ -671,13 +728,26 @@ impl Anchors {
     }
     pub(crate) fn transformed(
         &self,
-        host: &dyn HostApi,
+        host: &mut dyn HostApi,
         handles: &[Handle],
         copy: bool,
+        transforms: &native::Changes,
     ) -> Result<Vec<(Sign, Sign)>, String> {
         let mut edits = vec![];
         for &h in handles {
             let Some(now) = load(host, h) else { continue };
+            // Уклон хранит координаты марки в системе модели. Для обычной
+            // копии запись ещё содержит точку источника, вершины уже новые.
+            if now.kind == Slope {
+                if let Some(matrix) = transforms.get(&h.value()) {
+                    let mut next = now.clone();
+                    next.place(native::apply(matrix, now.marker()?))?;
+                    if now != next {
+                        edits.push((now, next));
+                    }
+                    continue;
+                }
+            }
             let mut candidates = self.0.iter().filter(|old| {
                 let source = if copy {
                     old.kind == Slope && !handles.contains(&old.handle)

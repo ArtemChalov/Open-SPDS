@@ -6,7 +6,7 @@ from pathlib import Path
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from compatibility import run
+from compatibility import run, wait_graphics
 
 COMMANDS = ("POSITION", "LEADER", "LINEAR_MARK", "DETAIL_LEADER", "COMB", "CHAIN", "CUT_LEADER")
 FIELDS = ("t1", "layers", "t1", "nn", "t1", "t1", "nn")
@@ -109,7 +109,7 @@ def check(proc, tmp):
 
     def plot(name, k=1, bounds=(0,0,290,135)):
         clear()
-        act("start",cmd="SPDS_REGEN")
+        wait_graphics(send)
         for ext in ("svg","pdf"):
             path = out/(name+"."+ext)
             act("plot", path=str(path), paper="A3", orientation="Landscape",
@@ -429,7 +429,7 @@ def check(proc, tmp):
             assert not lines()
             act("run",cmd="OOPS")
             # Первую печать нельзя предварять опросом палитры или ручек.
-            act("start",cmd="SPDS_REGEN")
+            wait_graphics(send)
             restored=out/"oops-first.svg"
             act("plot",path=str(restored),paper="A3",orientation="Landscape",
                 layout="Model",area="window",window=[0,0,290,135],center=True,scale="1:1")
@@ -440,7 +440,7 @@ def check(proc, tmp):
             pick(*hs)
             act("start",cmd="ERASE")
             assert not lines()
-            act("start",cmd="SPDS_REGEN")
+            wait_graphics(send)
             act("plot",path=str(out/"erased.svg"),paper="A3",orientation="Landscape",
                 layout="Model",area="window",window=[0,0,290,135],center=True,scale="1:1")
             assert "Плитка" not in (out/"erased.svg").read_text(encoding="utf-8")

@@ -3,6 +3,7 @@ use ocs_plugin_api::host::{
     CustomGripEvent, PluginGrip, PluginGripBased, PluginGripShape as G, PreviewWire,
 };
 use serde_json::{json, Value};
+mod views;
 type Parts = Vec<Value>;
 fn line(v: &mut Parts, a: P, b: P) {
     if (b - a).len() > EPS {
@@ -393,6 +394,7 @@ impl Sign {
         let h = self.n(self.kind.height()) * s;
         let p = self.marker().unwrap_or(a);
         match self.kind {
+            View | Cut | Caption => self.draw_view(&mut v),
             Node => self.bubble(
                 &mut v,
                 a,
@@ -550,7 +552,7 @@ impl Sign {
             .is_none_or(|a| a.is_empty() || a.len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS)
             || g.to_string().len() + 80 > ocs_plugin_api::ops::MAX_OP_JSON_BYTES
         {
-            return Err("Превышен объём графики API 103.".into());
+            return Err("Превышен объём графики API 104.".into());
         }
         Ok(())
     }
@@ -632,6 +634,9 @@ impl Sign {
             .enumerate()
             .map(|(i, p)| (100 + i as u64, *p, G::Square))
             .collect();
+        if self.kind.views() {
+            return self.view_grips(v);
+        }
         if matches!(self.kind, Node | Marker | Hole) {
             let a = self.path.pts[0];
             let u = (self.path.pts[1] - a).unit();
@@ -661,7 +666,13 @@ impl Sign {
                     axis: None,
                     xy_plane: true,
                 },
-                drafting_base: Some(self.path.pts[usize::from(grip_id == 100)].pt(0.)),
+                drafting_base: Some(
+                    if self.kind.views() && !(self.kind == View && grip_id == 101) {
+                        p.pt(0.)
+                    } else {
+                        self.path.pts[usize::from(grip_id == 100)].pt(0.)
+                    },
+                ),
             })
             .collect()
     }
@@ -674,6 +685,34 @@ impl Sign {
         let a = self.path.pts[0];
         let b = self.path.pts[1];
         match (self.kind, e.grip_id) {
+            (Cut | View, 98 | 99) => m.move_label(e.grip_id, p)?,
+            (Cut, id) if id >= 1000 => {
+                let i = (id - 1000) as usize;
+                if (p - m.path.pts[i]).len() < EPS || (p - m.path.pts[i + 1]).len() < EPS {
+                    return Err(BAD.into());
+                }
+                m.path.pts.insert(i + 1, p);
+                m.path = Path::new(m.path.pts, false)
+            }
+            (Cut, id) if id >= 100 => {
+                let i = (id - 100) as usize;
+                let last = m.path.pts.len() - 1;
+                if i > 0
+                    && i < last
+                    && ((p - m.path.pts[i - 1]).len() < EPS || (p - m.path.pts[i + 1]).len() < EPS)
+                {
+                    m.path.pts.remove(i);
+                    m.path = Path::new(m.path.pts, false);
+                } else {
+                    m.path.pts[i] = p;
+                }
+            }
+            (View, 101) => {
+                if (p - a).len() < EPS {
+                    return Err(BAD.into());
+                }
+                m.path.pts[1] = a + (p - a).unit();
+            }
             (Hole, 97) => {
                 if (p - a).len() < EPS {
                     return Err(BAD.into());
@@ -699,7 +738,7 @@ impl Sign {
             }
             (Change, 101) => m.path.pts[1] = self.revision_point(a, p),
             (Room | Fragment | Slope, 99) => m.place(p)?,
-            (Node | Marker | Hole, 100) => m.path.pts = vec![p, p + (b - a)],
+            (Node | Marker | Hole | View | Caption, 100) => m.path.pts = vec![p, p + (b - a)],
             (Node | Marker | Hole, 101) => {
                 let r = (p - a).len();
                 m.set(

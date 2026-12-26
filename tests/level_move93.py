@@ -1,10 +1,10 @@
-"""Перемещение отметок на отдельном чертеже API 93."""
+"""Перемещение отметок на отдельном чертеже API 104."""
 import json
 import os
 from pathlib import Path
 import time
 import uuid
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check(proc, tmp):
@@ -26,9 +26,7 @@ def check(proc, tmp):
                 if len(v["vertices"]) == 2}
 
     def settle():
-        for _ in range(10):
-            time.sleep(.04)
-            send("state", protocol=1)
+        wait_graphics(send)
 
     def read_value(h):
         cmd("select", clear=True)
@@ -200,5 +198,55 @@ def check(proc, tmp):
     print("MOVE cancellation preserves all readings OK")
 
 
+def rapid_moves(proc, tmp):
+    """Перенос сразу после открытия, без ожидания палитры или первой печати."""
+    def send(op, **args):
+        proc.stdin.write(json.dumps(dict(op=op, **args)) + "\n")
+        proc.stdin.flush()
+        result = json.loads(proc.stdout.readline())
+        assert result["ok"], (op, str(result)[:350])
+        return result
+
+    def cmd(op, **args):
+        return send(op, protocol=1, document_id=doc, request_id=uuid.uuid4().hex, **args)["state"]
+
+    def read(h):
+        cmd("select", clear=True, handles=[h])
+        values = cmd("start", cmd="SPDS_LEVEL_SETTINGS")["plugin_dialog"]["values"]
+        cmd("action", name="plugin_dialog", value="cancel")
+        return float(values["value"]["Text"])
+
+    assert json.loads(proc.stdout.readline())["ready"]
+    send("new")
+    doc = send("state", protocol=1)["document_id"]
+    cmd("start", cmd="SPDS_LEVEL")
+    for y in (1000, 3000, 5000):
+        for x, height in ((1000, y), (1300, y), (1300, y + 100)):
+            cmd("input", kind="point", point=[x, height, 0])
+    cmd("input", kind="enter")
+    wait_graphics(send)
+    path = tmp / "levels.dwg"
+    assert send("save", path=str(path))["dropped_on_save"] == 0
+    rows = send("query", type="LWPOLYLINE")["entities"]
+    a, b, c = [r["handle"] for r in sorted(rows, key=lambda row: row["vertices"][0][1])]
+    for i in range(12):
+        send("open", path=str(path))
+        doc = send("state", protocol=1)["document_id"]
+        group = i % 2
+        cmd("select", clear=True, handles=[a, b] if group else [b])
+        cmd("start", cmd="MOVE")
+        for p in ([0, 0, 0], [50, 125, 0]):
+            cmd("input", kind="point", point=p)
+        wait_graphics(send)
+        actual = [read(h) for h in (a, b, c)]
+        assert actual == ([0, 2, 3.875] if group else [0, 2.125, 4]), (i, actual)
+        cmd("select", clear=True)
+        cmd("undo")
+        wait_graphics(send)
+        assert [read(h) for h in (a, b, c)] == [0, 2, 4]
+    print("12 rapid level moves and grouped Undo OK")
+
+
 if __name__ == "__main__":
     run(check)
+    run(rapid_moves)

@@ -8,8 +8,9 @@ pub(crate) type Baseline = Arc<OnceLock<Arc<Snapshot>>>;
 
 #[derive(Default)]
 pub(super) struct Tracker {
+    seen: HashMap<u64, u64>,
     baseline: HashMap<u64, Baseline>,
-    before: HashMap<u64, (String, Arc<Snapshot>)>,
+    before: HashMap<u64, (String, Option<Arc<Snapshot>>)>,
     last: HashMap<u64, LastMove>,
 }
 
@@ -54,11 +55,31 @@ impl Snapshot {
         snapshot
     }
 
+    fn restore(&mut self, matrices: &crate::sign::native::Changes) {
+        self.signs.restore(matrices);
+        for (id, matrix) in matrices {
+            let Some([dx, dy]) = crate::sign::native::translation(matrix) else {
+                continue;
+            };
+            let h = Handle::new(*id);
+            if let Some(mark) = self.native.get_mut(&h) {
+                mark.origin[0] -= dx;
+                mark.origin[1] -= dy;
+                // Для полилинии ноль рассчитан как Y минус сохранённое vl.
+                mark.data.zero -= dy;
+            }
+            if let Some(mark) = self.blocks.get_mut(&h) {
+                mark.origin[0] -= dx;
+                mark.origin[1] -= dy;
+            }
+        }
+    }
+
     fn apply(
         &self,
         host: &mut dyn HostApi,
         tab_id: u64,
-        version: u64,
+        (version, matrices): (u64, &crate::sign::native::Changes),
         modified: Option<&[Handle]>,
         command: &str,
         added: &[Handle],
@@ -109,7 +130,8 @@ impl Snapshot {
                     .collect::<Vec<_>>();
                 &all
             };
-            self.signs.transformed(host, ids, command == "COPY")?
+            self.signs
+                .transformed(host, ids, command == "COPY", matrices)?
         };
         let changes = recompute(&self.native, moved);
         // Старые INSERT хранят только Y нуля. Без X базы нельзя надёжно
@@ -198,19 +220,21 @@ impl Tracker {
                     let marks = selected
                         .and_then(|b| b.get())
                         .or_else(|| self.baseline.get(tab_id).and_then(|b| b.get()))
-                        .cloned()
-                        .unwrap_or_else(|| Arc::new(Snapshot::read(host.document())));
-                    // Ко времени доставки события COPY текущим выделением
-                    // уже может быть копия. Проверяем набор, для которого
-                    // показаны свойства, без повторного GetSelection.
-                    if cmd == "COPY" && marks.copy_slope == Some(false) {
-                        return;
+                        .cloned();
+                    // На старте команды редактор может ждать ответа без
+                    // документа. В таком вызове document() вернёт пустой
+                    // чертёж. Недостающие данные восстановим по дельте.
+                    if let Some(m) = &marks {
+                        if cmd == "COPY" && m.copy_slope == Some(false) {
+                            return;
+                        }
+                        if m.signs.is_empty()
+                            && (cmd != "MOVE" || m.native.is_empty() && m.blocks.is_empty())
+                        {
+                            return;
+                        }
                     }
-                    if !marks.signs.is_empty()
-                        || cmd == "MOVE" && (!marks.native.is_empty() || !marks.blocks.is_empty())
-                    {
-                        self.before.insert(*tab_id, (cmd, marks));
-                    }
+                    self.before.insert(*tab_id, (cmd, marks));
                 }
             }
             // О завершении команды OCS сообщает до списка изменений.
@@ -223,6 +247,10 @@ impl Tracker {
                 deleted,
                 ..
             } => {
+                let previous = self
+                    .seen
+                    .insert(*tab_id, *version)
+                    .unwrap_or_else(|| version.saturating_sub(1));
                 // Обновление графики (в частности, после Undo) тоже присылает
                 // пустую дельту с full_refresh_required. У неё другая версия,
                 // объединять с ней результат следующей команды нельзя.
@@ -247,7 +275,22 @@ impl Tracker {
                 {
                     return;
                 }
-                let mut before = before;
+                let matrices =
+                    crate::sign::native::changes(host, (previous, *version), cmd == "COPY");
+                // После отмены или повтора снимок выделения может уже
+                // содержать новые вершины, но ещё прежние значения vl.
+                // Журнал редактора однозначно задаёт предыдущую геометрию.
+                let mut before = if !matrices.is_empty() && (cmd != "COPY" || before.is_none()) {
+                    let mut snapshot = Snapshot::read(host.document());
+                    if cmd != "COPY" {
+                        snapshot.restore(&matrices);
+                    }
+                    Arc::new(snapshot)
+                } else if let Some(snapshot) = before {
+                    snapshot
+                } else {
+                    return;
+                };
                 if let Some(anchors) = self
                     .last
                     .remove(tab_id)
@@ -259,7 +302,7 @@ impl Tracker {
                 let result = before.apply(
                     host,
                     *tab_id,
-                    *version,
+                    (*version, &matrices),
                     (!*full_refresh_required).then_some(modified.as_slice()),
                     &cmd,
                     added,
@@ -283,6 +326,7 @@ impl Tracker {
             N::DocumentTabClosed { tab_id } | N::DocumentOpened { tab_id } => {
                 self.last.remove(tab_id);
                 self.baseline.remove(tab_id);
+                self.seen.remove(tab_id);
                 self.before.remove(tab_id);
             }
             _ => {}
@@ -348,4 +392,38 @@ fn recompute(before: &HashMap<Handle, Mark>, moved: Vec<(&Mark, Mark)>) -> Vec<(
         }
     }
     changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn late_move_preserves_the_local_datum_and_neighbours() {
+        let h = Handle::new(0xB);
+        let mut now = net::fixture_mark(2985.);
+        now.handle = h;
+        now.origin[0] = 1050.;
+        now.data.zero = 985.;
+        let mut snapshot = Snapshot::default();
+        snapshot.native.insert(h, now.clone());
+        let other = net::fixture_mark(8000.);
+        snapshot.native.insert(Handle::new(0xC), other.clone());
+        snapshot.restore(
+            &[(
+                h.value(),
+                [
+                    1., 0., 0., 50., 0., 1., 0., -15., 0., 0., 1., 0., 0., 0., 0., 1.,
+                ],
+            )]
+            .into(),
+        );
+        let old = &snapshot.native[&h];
+        assert_eq!(&old.origin[..2], &[1000., 3000.]);
+        assert_eq!(old.data.zero, 1000.);
+        assert!(translated(old, &now));
+        let updates = recompute(&snapshot.native, vec![(old, now)]);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].1.metres(), 1.985);
+        assert_eq!(snapshot.native[&Handle::new(0xC)], other);
+    }
 }

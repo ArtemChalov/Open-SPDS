@@ -32,6 +32,7 @@ pub(crate) struct Editor {
     selected: usize,
     leaders: crate::leader::styles::Editor,
     signs: crate::sign::styles::Editor,
+    views: crate::sign::styles::Editor,
     used: HashSet<String>,
     fonts: Vec<String>,
     layers: Vec<String>,
@@ -123,7 +124,8 @@ impl Editor {
         }
         Ok(Self {
             leaders: crate::leader::styles::Editor::new(host),
-            signs: crate::sign::styles::Editor::new(host),
+            signs: crate::sign::styles::Editor::new(host, false),
+            views: crate::sign::styles::Editor::new(host, true),
             grids: [false, true]
                 .map(|polar| grid::styles::editor::Editor::new(doc, polar, &before)),
             draft: before.clone(),
@@ -343,6 +345,7 @@ impl Editor {
     }
     fn sync_grids(&mut self, v: &Values) -> Result<(), (usize, String)> {
         self.leaders.sync(v).map_err(|err| (4, err))?;
+        self.views.sync(v).map_err(|err| (6, err))?;
         self.signs.sync(v).map_err(|err| (5, err))?;
         for (i, result) in self.grids.iter_mut().enumerate() {
             if let Ok(grid) = result {
@@ -361,6 +364,7 @@ impl Editor {
         }
         pairs.extend(self.leaders.pairs());
         pairs.extend(self.signs.pairs());
+        pairs.extend(self.views.pairs());
         Ok(pairs.iter().any(|(a, b)| a != b).then_some(Changes(pairs)))
     }
     pub(crate) fn leader_page(&self, d: &mut DialogDef) -> C {
@@ -378,6 +382,9 @@ impl Editor {
             .map(|update| update.map(Reply::UpdateValues))
             .map_err(|err| (4, err))
     }
+    pub(crate) fn view_page(&self, d: &mut DialogDef) -> C {
+        self.views.controls(d)
+    }
     pub(crate) fn sign_page(&self, d: &mut DialogDef) -> C {
         self.signs.controls(d)
     }
@@ -388,10 +395,15 @@ impl Editor {
         let v = &e.current_values;
         self.draft.styles[self.selected] = self.parse(v).map_err(|err| (0, err))?;
         self.sync_grids(v)?;
-        self.signs
+        let (tab, editor) = if e.control_id.starts_with("view_") {
+            (6, &mut self.views)
+        } else {
+            (5, &mut self.signs)
+        };
+        editor
             .action(&e.control_id, v)
             .map(|update| update.map(Reply::UpdateValues))
-            .map_err(|err| (5, err))
+            .map_err(|err| (tab, err))
     }
     pub(crate) fn grid_action(
         &mut self,

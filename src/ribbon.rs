@@ -47,6 +47,14 @@ fn button((id, label, icon): Item) -> ToolDef {
 }
 pub fn groups() -> Vec<RibbonGroup> {
     use Kind::*;
+    let cut = (
+        "SPDS_SECTION",
+        "Разрез",
+        glyph!(
+            "M2 14h5v-4h5m2-2h3V4h5M4 20v-6m16-4V4",
+            "M2 18l2-4 2 4m12-10 2-4 2 4"
+        ),
+    );
     let panels = [
         RibbonGroup {
             title: "Оси",
@@ -227,6 +235,40 @@ pub fn groups() -> Vec<RibbonGroup> {
                     ],
                     default: "SPDS_HOLE",
                 },
+            ],
+        },
+        RibbonGroup {
+            title: "Виды, разрезы",
+            tools: vec![
+                RibbonItem::LargeDropdown {
+                    id: "SPDS_VIEW_MENU".into(),
+                    label: "Разрез",
+                    icon: cut.2,
+                    items: vec![
+                        cut,
+                        (
+                            "SPDS_SLICE",
+                            "Сечение",
+                            glyph!("M2 6h6m8 0h6M4 18V6m16 12V6", "M2 11l2-5 2 5m12 0 2-5 2 5"),
+                        ),
+                    ],
+                    default: "SPDS_SECTION",
+                },
+                RibbonItem::Tool(button((
+                    "SPDS_VIEW",
+                    "Вид",
+                    glyph!("M2 9h20M6 20l3-7 3 7m-5-2h4", "M15 6l7 3-7 3z"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_VIEW_TITLE",
+                    "Обозначение вида",
+                    glyph!("M7 17l5-12 5 12M9 13h6", "M4 20h16"),
+                ))),
+                RibbonItem::Tool(button((
+                    "SPDS_SECTION_TITLE",
+                    "Обозначение разреза или сечения",
+                    glyph!("M2 9l4-3v11m10-8 4-3v11M10 12h3", "M2 20h20"),
+                ))),
             ],
         },
         RibbonGroup {

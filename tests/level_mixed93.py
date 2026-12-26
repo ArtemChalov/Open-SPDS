@@ -109,7 +109,7 @@ def check(proc, tmp):
     fresh = sorted(set(changed)-set(vals), key=lambda h: lines()[h][0][1])
     assert [changed[h] for h in fresh] == [0., 2.9, 4.2] and changed["329"] == 1.8
     assert original.read_bytes() == file.read_bytes()
-    print("API 93 mixed sample: native edit, new series, unchanged inserts, DWG reopen OK")
+    print("API 104 mixed sample: native edit, new series, unchanged inserts, DWG reopen OK")
 
 
 if __name__ == "__main__":

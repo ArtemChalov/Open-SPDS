@@ -1,4 +1,4 @@
-"""API 103 replacement graphics on a six-mark plan DWG, plotted at two scales."""
+"""API 104 replacement graphics on a six-mark plan DWG, plotted at two scales."""
 from pathlib import Path
 import json
 import math
@@ -8,7 +8,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check_plot(svg):
@@ -53,6 +53,7 @@ def check(proc, tmp):
         return result
 
     def verify(scale, label):
+        wait_graphics(send)
         before = state()
         for h, (x, y) in carriers().items():
             # Hit the label away from the hidden 1 mm polyline.
@@ -142,15 +143,11 @@ def check(proc, tmp):
     act("input", kind="point", point=[0, 0, 0])
     assert len(send("query", type="LWPOLYLINE")["entities"]) == 2
     svg = tmp / "new.svg"
-    for _ in range(60):
-        act("plot", path=str(svg), paper="A4", layout="Model", area="extents",
-            center=True, scale="1:1")
-        drawing = ET.parse(svg)
-        if ["".join(el.itertext()) for el in drawing.iter("{http://www.w3.org/2000/svg}text")] == ["+2,345"]:
-            break
-        time.sleep(.04)
-    else:
-        raise AssertionError("Missing new text-only mark")
+    wait_graphics(send)
+    act("plot", path=str(svg), paper="A4", layout="Model", area="extents",
+        center=True, scale="1:1")
+    drawing = ET.parse(svg)
+    assert ["".join(el.itertext()) for el in drawing.iter("{http://www.w3.org/2000/svg}text")] == ["+2,345"]
     paths = [el.attrib["d"] for el in drawing.iter("{http://www.w3.org/2000/svg}path")]
     print("New mark and ordinary polyline", paths, flush=True)
     assert len(paths) == 1, paths

@@ -28,6 +28,7 @@ struct Draw {
     scene: Scene,
     inside: bool,
     on_circle: bool,
+    simple_cut: bool,
     closed: bool,
     support: Option<Support>,
     axis: Option<(P, P)>,
@@ -36,14 +37,18 @@ struct Draw {
 fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Result<(), String> {
     let doc = host.document();
     let cat = k.catalog(doc)?;
-    let m = if let Some(o) = &old {
+    let mut m = if let Some(o) = &old {
         o.clone()
     } else {
         Sign::fresh(doc, k, cat.current())?
     };
+    if cmd == "SPDS_SECTION_TITLE" {
+        m.set("v2", 1)?;
+    }
     let inside = cmd == "SPDS_ROOM_POINT";
     let on_circle = cmd == "SPDS_HOLE_CIRCLE";
-    let show = Cell::new(old.is_some() || matches!(k, Node | Marker | Change | Fragment));
+    let show =
+        Cell::new(old.is_some() || k.views() || matches!(k, Node | Marker | Change | Fragment));
     let scene = if old.is_none() && (inside || on_circle || matches!(k, Slope | End | Range)) {
         Scene::new(doc, k, inside)
     } else {
@@ -60,6 +65,7 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
         scene,
         inside,
         on_circle,
+        simple_cut: cmd == "SPDS_SLICE",
         closed: false,
         support: None,
         axis: None,
@@ -90,17 +96,24 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
         };
         host.end_undo_group();
         result
-    } else if cmd == "SPDS_SIGN_EDIT" {
+    } else if matches!(
+        cmd,
+        "SPDS_SIGN_EDIT" | "SPDS_VIEW_EDIT" | "SPDS_SECTION_EDIT"
+    ) {
         if let [h] = host.selection().as_slice() {
-            if edit(host, *h) {
+            let compatible =
+                cmd == "SPDS_SIGN_EDIT" || load(host, *h).is_some_and(|s| s.kind.views());
+            if compatible && edit(host, *h) {
                 return true;
             }
         }
         Err("Выберите одно обозначение на разблокированном слое.".into())
     } else if let Some(k) = match cmd {
+        "SPDS_SLICE" => Some(Cut),
+        "SPDS_SECTION_TITLE" => Some(Caption),
         "SPDS_ROOM_POINT" => Some(Room),
         "SPDS_HOLE_CIRCLE" => Some(Hole),
-        _ => KINDS.into_iter().find(|k| k.cmd() == cmd),
+        _ => all_kinds().find(|k| k.cmd() == cmd),
     } {
         start(host, k, None, cmd)
     } else {
@@ -137,6 +150,26 @@ impl Draw {
         let mut m = self.m.clone();
         let pts = &self.points;
         let path = match m.kind {
+            Caption => Path::new(vec![p, p + X * 2.], false),
+            View if pts.len() == 1 => {
+                let v = p - pts[0];
+                if v.len() < EPS {
+                    return Err("Укажите направление от точки вставки.".into());
+                }
+                Path::new(vec![pts[0], pts[0] + v.unit()], false)
+            }
+            Cut if self.closed => {
+                // Указанная сторона задаёт положение хвостов обеих стрелок.
+                let side = (pts[1] - pts[0]).n().dot(p - pts[0]);
+                m.set("dr", if side > 0. { 6 } else { 5 })?;
+                Path::new(pts.clone(), false)
+            }
+            Cut if !pts.is_empty() => {
+                let mut path = pts.clone();
+                path.push(p);
+                Path::new(path, false)
+            }
+
             Node | Marker | Hole => {
                 let c = if self.on_circle {
                     let (obj, c, u) = self
@@ -197,6 +230,16 @@ impl Draw {
     fn point(&mut self, p: P) -> Result<Step, String> {
         let k = self.m.kind;
         let n = self.points.len();
+        if k == View && n == 0 || k == Cut && !self.closed && (!self.simple_cut || n == 0) {
+            if self.points.last().is_some_and(|q| (p - *q).len() < EPS) {
+                return Err("Укажите другую точку.".into());
+            }
+            if n > 0 && k == Cut {
+                self.at(p)?;
+            }
+            self.points.push(p);
+            return Ok(Step::NeedPoint);
+        }
         if self.support.is_none() && (matches!(k, Slope | End | Range) || self.on_circle) {
             let (support, c, u) = self
                 .scene
@@ -260,7 +303,19 @@ impl Draw {
 }
 impl InteractiveCommand for Draw {
     fn modal_dialog(&self) -> Option<DialogDef> {
-        self.show.replace(false).then(|| self.m.dialog(&self.cat))
+        self.show.replace(false).then(|| {
+            let mut d = self.m.dialog(&self.cat, &self.fonts);
+            if self.m.kind == Cut && self.old.is_none() {
+                if self.simple_cut {
+                    d.title = "Сечение".into();
+                } else {
+                    d.title = "Разрез".into();
+                    // Направление задаётся курсором после завершения контура.
+                    d.disabled.push("dr".into());
+                }
+            }
+            d
+        })
     }
     fn on_dialog_action(&mut self, e: DialogEvent) -> Reply {
         if self.m.kind == End {
@@ -307,7 +362,13 @@ impl InteractiveCommand for Draw {
     fn prompt(&self) -> String {
         let n = self.points.len();
         let s = match self.m.kind {
-            Node => "Укажите положение обозначения",
+            Caption | Node => "Укажите положение обозначения",
+            View if n == 0 => "Укажите точку вставки",
+            View => "Укажите направление вида",
+            Cut if self.closed => "Укажите сторону",
+            Cut if n == 0 => "Укажите первую точку контура",
+            Cut if self.simple_cut || n == 1 => "Укажите следующую точку контура",
+            Cut => "Укажите следующую точку контура или Enter для выбора стороны",
             Marker => "Укажите точку вставки или Enter для завершения серии",
             Hole if self.on_circle => "Выберите окружность для заливки",
             Hole => "Укажите центр отверстия",
@@ -370,6 +431,11 @@ impl InteractiveCommand for Draw {
     }
     fn on_enter(&mut self) -> Step {
         match self.m.kind {
+            Cut if !self.simple_cut && !self.closed && self.points.len() >= 2 => {
+                self.closed = true;
+                self.error.clear();
+                Step::NeedPoint
+            }
             Room if !self.closed && !self.inside && !self.points.is_empty() => {
                 self.close().unwrap_or_else(|e| {
                     self.error = e;
@@ -444,6 +510,7 @@ fn quadrant_toggle_refreshes_preview_before_submit() {
         scene: Scene::default(),
         inside: false,
         on_circle: false,
+        simple_cut: false,
         closed: false,
         support: None,
         axis: None,

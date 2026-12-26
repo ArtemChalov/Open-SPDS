@@ -6,7 +6,7 @@ import uuid
 import shutil
 import time
 import xml.etree.ElementTree as ET
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check(proc, tmp):
@@ -134,6 +134,7 @@ def check(proc, tmp):
     assert "grid_style" not in properties([rect,polar])
     assert "grid_style" in properties([old,rect])
     act("select",clear=True)
+    wait_graphics(send)
     for ext in ("svg","pdf"):
         path = out/("styles-grid."+ext)
         act("plot", path=str(path), paper="A1", orientation="Landscape",

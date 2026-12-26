@@ -5,7 +5,7 @@ from pathlib import Path
 import time
 import uuid
 import xml.etree.ElementTree as ET
-from compatibility import run
+from compatibility import run, wait_graphics
 
 def check(proc, tmp, scenario=None):
     def send(op, **args):
@@ -42,12 +42,12 @@ def check(proc, tmp, scenario=None):
             time.sleep(.01)
         raise AssertionError("active grips before undo")
 
-    def grips(h):
+    def grips(h, required=(100, 101)):
         pick(h)
         for _ in range(80):
             gs = {g["grip_id"]:g["point"] for g in send("grips", protocol=1)["plugin_grips"]
                   if g["handle"] == h}
-            if 100 in gs and 101 in gs:
+            if all(key in gs for key in required):
                 return gs
             time.sleep(.035)
         raise AssertionError((h,gs))
@@ -85,7 +85,7 @@ def check(proc, tmp, scenario=None):
     def plot(name,k=1,minimum=10,window=None):
         window=window or [0,0,320*k,160*k]
         clear()
-        act("start",cmd="SPDS_REGEN")
+        wait_graphics(send)
         for ext in ("svg","pdf"):
             path=out/(name+"."+ext)
             act("plot",path=str(path),paper="A3",orientation="Landscape",layout="Model",
@@ -366,8 +366,38 @@ def check(proc, tmp, scenario=None):
 
         if k==1:
             originals=hs
-    # Последним проверяем восстановление, чтобы состояние ERASE не
-    # влияло на сохранение других документов в этом процессе редактора.
+    # Две копии с одинаковыми вершинами и содержимым XRECORD.
+    # Выбрать источник по совпадению строк невозможно. В API 104 известен
+    # дескриптор результата и преобразование, применённое редактором.
+    def duplicate(source, dy):
+        before = set(model())
+        pick(source)
+        act("start", cmd="COPY")
+        point((0, 0))
+        point((0, dy))
+        point(None)
+        new, = set(model()) - before
+        return new
+
+    fresh(out/"signs-1.dwg")
+    slope = originals[1]
+    assert grips(slope)[99][:2] == [50, 130]
+    twin = duplicate(slope, 0)
+    assert model()[slope]["vertices"] == model()[twin]["vertices"]
+    fresh(save("identical-slopes.dwg"))
+    wait_graphics(send)
+    copy = duplicate(twin, 180)
+    assert grips(copy)[99][:2] == [50, 310]
+    for h in (slope, twin):
+        assert grips(h)[99][:2] == [50, 130]
+    clear_before_undo()
+    act("undo")
+    assert copy not in model() and {slope, twin}.issubset(model())
+    act("redo")
+    assert grips(copy)[99][:2] == [50, 310]
+    fresh(save("copied-slope.dwg"))
+    assert grips(copy)[99][:2] == [50, 310]
+    print("Identical slopes, COPY, Undo, Redo and DWG reopen OK", flush=True)
     fresh(out/"signs-1.dwg")
     advanced(originals)
 

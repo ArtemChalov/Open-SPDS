@@ -8,7 +8,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def check(proc, tmp):
@@ -85,6 +85,7 @@ def check(proc, tmp):
         doc = state()["document_id"]
 
     def plot(scale, name, expected):
+        wait_graphics(send)
         for ext in ("svg", "pdf"):
             dst = out / (name + "." + ext)
             act("plot", path=str(dst), paper="A4", orientation="Landscape", layout="Model",
@@ -219,7 +220,7 @@ def check(proc, tmp):
     act("input", kind="enter")
     h, = lines()
     hit(h, 8025, 0)
-    time.sleep(.8)
+    wait_graphics(send)
     act("run", cmd="CANNOSCALE 1:100")
     act("run", cmd="REGEN")
     assert abs(send("header")["annotation_scale_value"] - .01) < 1e-10

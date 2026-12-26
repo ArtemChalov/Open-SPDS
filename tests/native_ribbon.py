@@ -60,7 +60,7 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Стили"], list(spds)
+    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Стили"], list(spds)
     assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
@@ -73,6 +73,8 @@ def check(proc, tmp):
         ["SPDS_CHANGE"], ["SPDS_MARKER"], ["SPDS_RANGE"],
         ["SPDS_ROOM", "SPDS_ROOM_POINT"], ["SPDS_HOLE", "SPDS_HOLE_CIRCLE"]
     ]
+    views = [["SPDS_SECTION", "SPDS_SLICE"], ["SPDS_VIEW"], ["SPDS_VIEW_TITLE"], ["SPDS_SECTION_TITLE"]]
+    assert list(map(entries, spds["Виды, разрезы"])) == views
     assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
 
     # В keytips виден первый уровень выдвижной панели. Вложенные варианты
@@ -150,19 +152,148 @@ def check(proc, tmp):
             action("plugin_dialog", "cancel")
         else:
             command("cancel")
-    for target in leaders:
+    action("keytips", "show")
+    press("SPDS_VIEW_MENU")
+    assert tips()["open"] == "SPDS_VIEW_MENU"
+    press("SPDS_VIEW_MENU")
+    action("keytips", "hide")
+    for cmd in views[0]:
+        assert command("start",cmd=cmd)["plugin_dialog"]["values"]["source_style"]
+        action("plugin_dialog","cancel")
+    for target in leaders + [v for group in views[1:] for v in group]:
         assert press(target)["plugin_dialog"]["values"]["source_style"]
         action("plugin_dialog", "cancel")
     dialog = press("SPDS_STYLE")["plugin_dialog"]
     assert dialog["title"] == "Редактор стилей"
     tabs = dialog["rows"][0]["controls"][0]["Tabs"]
     assert tabs["labels"] == ["Стили осей", "Стиль отметок",
-                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения"]
-    assert len(tabs["pages"]) == 6
+                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения", "Виды, разрезы"]
+    assert len(tabs["pages"]) == 7
     action("plugin_dialog", "cancel")
     check_tab()
     print("Native tools, axis, four level commands, shared style editor OK")
 
 
+def all_commands(proc, tmp):
+    """Проверить действия ленты, включая каждую строку раскрывающихся меню."""
+    def send(op, **kw):
+        proc.stdin.write(json.dumps(dict(op=op, **kw)) + "\n")
+        proc.stdin.flush()
+        result = json.loads(proc.stdout.readline())
+        assert result.get("ok", "all" in result), (target, op, str(result)[:300])
+        return result
+
+    def cmd(op, **kw):
+        return send(op, protocol=1, request_id=uuid.uuid4().hex, document_id=doc, **kw)["state"]
+
+    def action(name, value=""):
+        return cmd("action", name=name, value=value)
+
+    def press(name):
+        return action("ribbon_press", "local.spds/" + name)
+
+    def tips():
+        reply = send("keytips", protocol=1, detail="full")
+        return reply.get("result", reply)
+
+    def launch(button, item):
+        if item is None:
+            return press(button["target"])
+        # У вкладки плагина нет собственного буквенного кода. Открываем
+        # уровень кнопок через Home и переключаемся на нашу вкладку.
+        action("keytips", "show")
+        action("keytips", "type:H")
+        action("ribbon_tab", "local.spds")
+        press(button["target"])
+        info = tips()
+        assert info["level"] == "items" and info["open"] == button["target"], target
+        code = next(row["code"] for row in info["tips"] if row["target"] == target)
+        result = action("keytips", "type:" + code)
+        # В меню дуг «1» также начинает коды «10» и «11».
+        if any(t["code"] != code and t["code"].startswith(code) for t in info["tips"]):
+            result = action("keytips", "enter")
+        return result
+
+    def lines():
+        return sorted(send("query", type="LINE")["entities"], key=lambda r: int(r["handle"], 16))
+
+    def point(x, y):
+        return cmd("input", kind="point", point=[x, y, 0])
+
+    def segment(a, b):
+        press("LINE")
+        point(*a)
+        point(*b)
+        cmd("input", kind="enter")
+
+    target = ""
+    assert json.loads(proc.stdout.readline())["ready"]
+    groups = panels(next(t for t in tips()["all"] if t["tab"] == "local.spds"))
+    aligned = {"ALIGNLEFT": (0, 0), "ALIGNHCENTER": (0, 40), "ALIGNRIGHT": (0, 80),
+               "ALIGNTOP": (1, 30), "ALIGNVCENTER": (1, 15), "ALIGNBOTTOM": (1, 0)}
+    seen = set()
+    count = 0
+    for panel, buttons in groups.items():
+        for button in buttons:
+            for item in button.get("items", [None]):
+                target = (item or button)["target"]
+                send("new")
+                doc = send("state", protocol=1)["document_id"]
+                action("ribbon_tab", "local.spds")
+                if target in aligned or target == "SETBYLAYER":
+                    cmd("run", cmd="CECOLOR 1")
+                    segment((0, 0), (100, 0))
+                    segment((10, 30), (30, 30))
+                    prior = lines()
+                    cmd("select", clear=True, handles=[r["handle"] for r in prior])
+                    revision = send("state", protocol=1)["revision"]
+                if target == "ARC_CONT":
+                    segment((0, 0), (100, 0))
+                if target in ("SPDS_LEVEL_BASE", "SPDS_LEVEL_ALIGN"):
+                    cmd("start", cmd="SPDS_LEVEL_OPEN")
+                    for x, y in [(0, 0), (30, 0), (30, 10), (100, 1500), (20, 1500), (20, 1510)]:
+                        point(x, y)
+                    cmd("input", kind="enter")
+                state = launch(button, item)
+                name = (state.get("command") or {}).get("name")
+                dialog = state.get("plugin_dialog")
+                if target in aligned:
+                    axis, expected = aligned[target]
+                    after = lines()
+                    assert len(after) == 2 and after[1]["start"][axis] == expected, (target, after)
+                    if axis:
+                        assert after[0]["start"][axis] == expected
+                    cmd("undo")
+                    assert lines() == prior
+                elif target == "DDPTYPE":
+                    assert state.get("modal") == "PointStyle", target
+                elif target.startswith("SPDS_"):
+                    assert name == "PLUGIN" or dialog, (target, name)
+                    if dialog:
+                        assert dialog["plugin"] == "local.spds"
+                        action("plugin_dialog", "cancel")
+                else:
+                    expected = "DRAWORDER" if target.startswith("DRAWORDER_") else target
+                    assert name == expected, (target, name, state.get("modal"))
+                    if target == "SETBYLAYER":
+                        for _ in range(3):
+                            if not state.get("command"):
+                                break
+                            state = cmd("input", kind="enter")
+                        assert not state.get("command") and state["revision"] > revision, target
+                        cmd("undo")
+                if state.get("modal"):
+                    action("close_modal")
+                cmd("cancel")
+                check = send("state", protocol=1)
+                assert not check.get("plugin_dialog") and not check.get("command"), target
+                count += 1
+                seen.add(target)
+                print("RIBBON", panel, button["target"], target, "OK", flush=True)
+    assert len(seen) == 114 and count == 115
+    print("115 ribbon entries, 114 distinct commands OK")
+
+
 if __name__ == "__main__":
     run(check)
+    run(all_commands)

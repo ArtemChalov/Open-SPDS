@@ -443,3 +443,176 @@ fn first_sign_supplies_all_catalogs_in_one_batch() {
     assert_eq!(minimal.len(), 1);
     assert!(matches!(&minimal[0], DrawingChange::Record(r) if r.name==Marker.style_key()));
 }
+
+#[test]
+fn view_catalogs_owner_keys_and_unknown_data() {
+    let doc = CadDocument::new();
+    let catalogs = creation_records(&doc, &View.catalog(&doc).unwrap(), 10);
+    assert_eq!(catalogs.len(), 4);
+    assert_eq!(Caption.key(), "spds.net.viewlabel");
+    assert_eq!(Caption.style_key(), "spds.net.viewlable");
+    for k in VIEWS {
+        let mut m = example(k);
+        assert_eq!(by_slot(k.slot()), Some(k));
+        assert_eq!(m.val("xd"), k.code());
+        assert_eq!(m.val("si"), k.slot().to_string());
+        m.raw.push_str("|zzИсходные данные");
+        m.set("sm", "12-а").unwrap();
+        m.check().unwrap();
+        assert!(m.raw.ends_with("|zzИсходные данные"));
+        assert!(m.set("sm", "1|xx").is_err());
+    }
+}
+
+#[test]
+fn blank_section_and_degenerate_contour_rejected() {
+    let mut m = example(Cut);
+    assert!(m.check().is_err());
+    m.set("sm", "1").unwrap();
+    m.path = Path::new(vec![P::default(), X], false);
+    m.check().unwrap();
+    m.path.pts.push(X);
+    assert!(m.check().is_err());
+}
+
+#[test]
+fn sheet_and_prefix_on_one_end_only() {
+    let mut m = example(Cut);
+    m.set("pr", "p").unwrap();
+    m.set("sh", "2").unwrap();
+    m.set("sm", "А").unwrap();
+    let labels = |m: &Sign| {
+        m.graphics(None)["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["value"].as_str().map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&m), ["pА", " (2)", "А"]);
+    m.set("ss", "False").unwrap();
+    assert_eq!(labels(&m), ["А", "pА", " (2)"]);
+    let mut c = example(Caption);
+    c.set("pr", "p").unwrap();
+    c.set("v2", 1).unwrap();
+    assert_eq!(labels(&c), ["pА-А"]);
+}
+
+#[test]
+fn view_direction_and_section_paper_scale() {
+    let mut m = example(Cut);
+    m.path = Path::new(vec![P::default(), X * 30., P(30., 15.), P(60., 15.)], false);
+    m.set("sm", "2").unwrap();
+    m.paper = 100.;
+    m.set("us", "1.5").unwrap();
+    m.check().unwrap();
+    let g = m.graphics(None);
+    let p = g["parts"].as_array().unwrap();
+    assert_eq!(p.len(), 12);
+    assert_eq!(p[1]["a"], serde_json::json!([-1200., 0., 0.]));
+    assert_eq!(p[1]["b"], serde_json::json!([-1200., -1500., 0.]));
+    let grips = m.grip_points();
+    let label = grips.iter().find(|g| g.grip.grip_id == 98).unwrap();
+    assert_eq!(label.grip.point, [-1799.1, -1498.5, 0.]);
+    m.set("dr", 6).unwrap();
+    assert_eq!(m.graphics(None)["parts"][1]["b"][1], 1500.);
+    m.set("an", "False").unwrap();
+    assert_eq!(m.graphics(None)["parts"][1]["b"][1], 15.);
+}
+
+#[test]
+#[ignore]
+fn reference_views_and_captions() {
+    let doc = DwgReader::from_file(std::env::var("SPDS_VIEWS").unwrap())
+        .unwrap()
+        .read()
+        .unwrap();
+    let items = doc
+        .model_space_entities()
+        .filter_map(|e| read(&doc, e))
+        .collect::<Vec<_>>();
+    assert_eq!(items.len(), 6);
+    for m in items {
+        assert_eq!(m.style, m.kind.base());
+        assert_eq!(m.font.name, "GOST-2.304_Type-B");
+        match m.handle.value() {
+            235 => assert_eq!(m.val("dr"), "6"),
+            247 => assert!((m.n("x1") + 3.48216209948286).abs() < EPS),
+            275 => assert_eq!(m.val("pr"), "p"),
+            301 => assert_eq!(m.val("sh"), "3"),
+            327 => assert_eq!(m.val("v2"), "1"),
+            355 => assert_eq!(m.path.pts.len(), 4),
+            _ => panic!(),
+        }
+    }
+}
+
+/// Сравнение в координатах модели до округления при выводе SVG.
+#[test]
+#[ignore]
+fn reference_views_fonts_at_100() {
+    let load_doc = |key| {
+        DwgReader::from_file(std::env::var(key).unwrap())
+            .unwrap()
+            .read()
+            .unwrap()
+    };
+    let source = load_doc("SPDS_VIEWS_FONTS");
+    let exploded = load_doc("SPDS_VIEWS_PRIMITIVES");
+    let mut labels: Vec<_> = exploded
+        .model_space_entities()
+        .filter_map(|e| if let E::Text(t) = e { Some(t) } else { None })
+        .collect();
+    assert_eq!(labels.len(), 236);
+    let mut styles = std::collections::BTreeSet::new();
+    let mut count = 0;
+    let mut worst = 0_f64;
+    for m in source
+        .model_space_entities()
+        .filter_map(|e| read(&source, e))
+    {
+        assert!((m.paper - 100.).abs() < 1e-8);
+        count += 1;
+        if m.kind == Cut {
+            styles.insert((
+                m.font.name.clone(),
+                field(&m.style, "ta").unwrap().to_owned(),
+            ));
+        }
+        let g = m.graphics(None);
+        for part in g["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["kind"] == "text")
+        {
+            let xy = &part["at"];
+            let (x, y) = (xy[0].as_f64().unwrap(), xy[1].as_f64().unwrap());
+            let (i, delta) = labels
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| part["value"] == t.value && part["style"] == t.style)
+                .map(|(i, t)| {
+                    let d = (t.insertion_point.x - x)
+                        .abs()
+                        .max((t.insertion_point.y - y).abs())
+                        .max((t.height - part["height"].as_f64().unwrap()).abs());
+                    assert!((t.width_factor - part["width_factor"].as_f64().unwrap()).abs() < 1e-9);
+                    (i, d)
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap_or_else(|| panic!("Нет текста для {part}"));
+            labels.swap_remove(i);
+            worst = worst.max(delta);
+            assert!(
+                delta < 1e-5,
+                "{:X} {part} отклонение {delta}",
+                m.handle.value()
+            );
+        }
+    }
+    assert_eq!(count, 90);
+    assert_eq!(styles.len(), 21);
+    assert!(labels.is_empty());
+    println!("236 TEXT, 21 сочетание стиля и выравнивания, наибольшее отклонение в модели {worst:.12} мм");
+}

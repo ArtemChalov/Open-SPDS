@@ -25,11 +25,34 @@ mod preview;
 type Widths = HashMap<char, [f64; 3]>;
 static STROKES: LazyLock<HashMap<String, Widths>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../assets/font_metrics.json")).unwrap());
+// Именем семейства в STYLE могут пользоваться сразу несколько начертаний.
+// Индекс файлов позволяет выбрать именно сохранённое в DWG начертание.
+static FONT_FILES: LazyLock<HashMap<String, fontdb::ID>> = LazyLock::new(|| {
+    FONTS
+        .faces()
+        .filter_map(|f| {
+            if let fontdb::Source::File(path) = &f.source {
+                if f.index == 0 {
+                    return Some((path.file_name()?.to_string_lossy().to_lowercase(), f.id));
+                }
+            }
+            None
+        })
+        .collect()
+});
 static FONTS: LazyLock<fontdb::Database> = LazyLock::new(|| {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     db
 });
+
+fn file_key(file: &str) -> String {
+    file.rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+}
 
 impl Font {
     #[cfg(test)]
@@ -53,7 +76,9 @@ impl Font {
             .filter(|s| !s.is_shape_file && !s.xref_dependent && !s.is_vertical)
             .map(|s| Self {
                 name: s.name.clone(),
-                face: if s.true_type_font.trim().is_empty() {
+                face: if s.true_type_font.trim().is_empty()
+                    || FONT_FILES.contains_key(&file_key(&s.font_file))
+                {
                     s.font_file.clone()
                 } else {
                     s.true_type_font.clone()
@@ -153,6 +178,30 @@ impl Font {
         .unwrap_or_default()
     }
 
+    /// Габарит марки для вставки основной строки и правого края под номер листа.
+    pub(crate) fn label_size(&self, text: &str, h: f64) -> (f64, f64) {
+        let m = self.measure(text, h);
+        let height = Self::face_id(&self.file_name())
+            .and_then(|id| {
+                FONTS
+                    .with_face_data(id, |data, idx| {
+                        let t = ttf_parser::Face::parse(data, idx).ok()?;
+                        let cap = t.glyph_bounding_box(t.glyph_index('A')?)?.y_max;
+                        if cap <= 0 {
+                            return None;
+                        }
+                        let boxes = text.chars().filter_map(|ch| {
+                            t.glyph_index(ch).and_then(|id| t.glyph_bounding_box(id))
+                        });
+                        Some(label_height(boxes) * h / f64::from(cap))
+                    })
+                    .flatten()
+            })
+            .filter(|v| *v > 0.)
+            .unwrap_or(h);
+        (m.label_width(), height)
+    }
+
     pub(crate) fn has_glyph(&self, ch: char) -> bool {
         Self::face_id(&self.file_name())
             .and_then(|id| {
@@ -165,26 +214,17 @@ impl Font {
     }
 
     fn file_name(&self) -> String {
-        self.face
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_lowercase()
+        file_key(&self.face)
     }
 
     fn face_id(file: &str) -> Option<fontdb::ID> {
+        if let Some(id) = FONT_FILES.get(file) {
+            return Some(*id);
+        }
         FONTS
             .faces()
             .filter(|f| {
-                let filename = match &f.source {
-                    fontdb::Source::File(path) => path
-                        .file_name()
-                        .is_some_and(|s| s.to_string_lossy().to_lowercase() == file),
-                    _ => false,
-                };
-                filename
-                    || f.families.iter().any(|(s, _)| s.to_lowercase() == file)
+                f.families.iter().any(|(s, _)| s.to_lowercase() == file)
                     || f.post_script_name.to_lowercase() == file
             })
             .min_by_key(|f| (f.style != fontdb::Style::Normal, f.weight.0.abs_diff(400)))
@@ -297,4 +337,61 @@ fn bounds(text: &str, k: f64, mut glyph: impl FnMut(char) -> Option<[f64; 3]>) -
         width: (hi - lo) * k,
         offset: (pen - lo - hi) * k * 0.5,
     })
+}
+
+impl Measure {
+    // Поля первого и последнего знаков входят в размер. Выступы контура
+    // за пределы продвижения пера (например у курсива) увеличивают его.
+    fn label_width(self) -> f64 {
+        let left = (self.advance - self.width) * 0.5 - self.offset;
+        self.advance.max(left + self.width) - left.min(0.)
+    }
+}
+
+fn label_height(boxes: impl Iterator<Item = ttf_parser::Rect>) -> f64 {
+    let (mut top, mut descent) = (0_f64, 0_f64);
+    for b in boxes {
+        // Просвет под знаком целиком над базовой линией не добавляется
+        // к высоте строки, даже когда рядом стоит буква с нижним выносом.
+        top = top.max(f64::from(b.y_max) - f64::from(b.y_min.max(0)));
+        descent = descent.max(-f64::from(b.y_min));
+    }
+    top + descent
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn label_includes_side_bearings_and_both_overhangs() {
+        let line = |a, b| {
+            bounds("АБ", 1., |c| {
+                Some(if c == 'А' {
+                    [a, 9., 10.]
+                } else {
+                    [1., b, 10.]
+                })
+            })
+            .unwrap()
+        };
+        assert_eq!(line(2., 9.).label_width(), 20.);
+        assert_eq!(line(-1., 9.).label_width(), 21.);
+        assert_eq!(line(2., 12.).label_width(), 22.);
+        assert_eq!(line(-1., 12.).label_width(), 23.);
+    }
+
+    #[test]
+    fn raised_digit_does_not_increase_height_next_to_descender() {
+        let rect = |y_min, y_max| ttf_parser::Rect {
+            x_min: 0,
+            x_max: 100,
+            y_min,
+            y_max,
+        };
+        let digit = rect(3, 1323);
+        assert_eq!(label_height([digit].into_iter()), 1320.);
+        assert_eq!(label_height([rect(0, 1320), digit].into_iter()), 1320.);
+        assert_eq!(label_height([rect(-396, 924), digit].into_iter()), 1716.);
+    }
 }

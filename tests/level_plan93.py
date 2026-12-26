@@ -1,4 +1,4 @@
-"""SPDS.NET plan marks on API 93. The DWGs are only opened as temporary copies."""
+"""SPDS.NET plan marks on API 104. The DWGs are only opened as temporary copies."""
 import json
 import os
 from pathlib import Path

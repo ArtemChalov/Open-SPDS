@@ -63,6 +63,34 @@ fn fields(k: Kind) -> Vec<Spec> {
     let size = Num(0.01, 10000.);
     let bit = Field::Bit;
     let mut f = match k {
+        Cut | View | Caption => {
+            let mut rows = vec![
+                ("pr", "Префикс", Text(false)),
+                ("sm", "Обозначение", Text(true)),
+                ("sh", "Номер листа", Text(false)),
+                ("th2", "Высота малого текста", size),
+            ];
+            let offset = Num(-1e10, 1e10);
+            if k == Cut {
+                rows.push((
+                    "dr",
+                    "Направление сечения",
+                    List(&["Слева направо", "Справа налево"], 5),
+                ));
+                rows.push(("ss", "Префикс и лист у начала", Bool));
+            }
+            if k == Caption {
+                rows.push(("v2", "Разрез", Bit));
+            } else {
+                rows.push(("x1", "Смещение X", offset));
+                rows.push(("y1", "Смещение Y", offset));
+            }
+            if k == Cut {
+                rows.push(("x2", "Смещение X₂", offset));
+                rows.push(("y2", "Смещение Y₂", offset));
+            }
+            rows
+        }
         Node => vec![
             ("nn", "Номер узла", Text(true)),
             ("sn", "Номер листа", Text(false)),
@@ -235,11 +263,15 @@ impl Sign {
             _ => Values::new(),
         }
     }
-    pub(super) fn dialog(&self, cat: &Catalog) -> DialogDef {
-        let mut d = DialogDef::new(self.kind.title())
-            .width(if self.kind == End { 688. } else { 515. })
-            .submit_label("ОК")
-            .cancel_label("Отмена");
+    pub(super) fn dialog(&self, cat: &Catalog, fonts: &[Font]) -> DialogDef {
+        let mut d = DialogDef::new(if self.kind == Caption && self.val("v2") == "1" {
+            "Обозначение разреза"
+        } else {
+            self.kind.title()
+        })
+        .width(if self.kind == End { 688. } else { 515. })
+        .submit_label("ОК")
+        .cancel_label("Отмена");
         let ends = if self.kind == End {
             Some(end_grids(&mut d))
         } else {
@@ -255,6 +287,17 @@ impl Sign {
                 .position(|v| v == &self.style)
                 .unwrap_or_default(),
         ));
+        if self.kind.views() {
+            add(choice(
+                "view_font",
+                "Стиль текста",
+                fonts.iter().map(|f| f.name.clone()).collect(),
+                fonts
+                    .iter()
+                    .position(|f| f == &self.font)
+                    .unwrap_or_default(),
+            ));
+        }
         let mut group = vec![];
         for (key, label, t) in fields(self.kind) {
             let c = match (t, self.value(key, t)) {
@@ -312,10 +355,20 @@ impl Sign {
     pub(super) fn restyle(&self, s: &str, fonts: &[Font]) -> Result<Values, String> {
         let mut m = self.clone();
         m.assign(s, fonts)?;
-        Ok(fields(self.kind)
+        let mut values: Values = fields(self.kind)
             .into_iter()
             .map(|(key, _, t)| (key.into(), m.value(key, t)))
-            .collect())
+            .collect();
+        if self.kind.views() {
+            values.insert(
+                "view_font".into(),
+                V::Choice {
+                    index: fonts.iter().position(|f| f == &m.font).ok_or(STALE)?,
+                    text: m.font.name.clone(),
+                },
+            );
+        }
+        Ok(values)
     }
     pub(super) fn parse(&self, v: &Values, cat: &Catalog, fonts: &[Font]) -> Result<Self, String> {
         let mut m = self.clone();
@@ -325,6 +378,9 @@ impl Sign {
         )?;
         for (key, _, t) in fields(self.kind) {
             m.change(key, t, v.get(key).ok_or(BAD)?)?
+        }
+        if self.kind.views() {
+            m.font = fonts.get(index(v, "view_font")?).ok_or(STALE)?.clone();
         }
         m.validate_fields()?;
         if !m.path.pts.is_empty() {
@@ -349,8 +405,20 @@ pub(crate) fn section(doc: &CadDocument, items: &[Sign]) -> Section {
                 .map(|m| Prop::Text(catalog::name(&m.style).into())),
         ))
     }
+    let views = items.iter().all(|m| m.kind.views());
+    if views {
+        rows.push(row(
+            "view_font",
+            "Стиль текста",
+            Editor::Choice(Font::for_doc(doc).into_iter().map(|f| f.name).collect()),
+            items.iter().map(|m| Prop::Text(m.font.name.clone())),
+        ))
+    }
     for (key, label, t) in fields(k) {
-        if !same && !matches!(key, "an" | "us") {
+        if !same
+            && !(views && matches!(key, "pr" | "sm" | "sh" | "th1" | "th2"))
+            && !matches!(key, "an" | "us")
+        {
             continue;
         }
         let editor = match t {
@@ -387,7 +455,11 @@ pub(crate) fn section(doc: &CadDocument, items: &[Sign]) -> Section {
         title: if same {
             format!("СПДС · {}", k.title())
         } else {
-            "СПДС · Обозначения".into()
+            if views {
+                "СПДС · Виды, разрезы".into()
+            } else {
+                "СПДС · Обозначения".into()
+            }
         },
         targets: items.iter().map(|m| m.handle).collect(),
         rows,
@@ -403,7 +475,12 @@ pub(crate) fn edit_property(
     let mut edits = vec![];
     for old in items {
         let mut m = old.clone();
-        if key == "source_style" {
+        if key == "view_font" && m.kind.views() {
+            let Prop::Text(name) = v else {
+                return Err(BAD.into());
+            };
+            m.font = fonts.iter().find(|f| &f.name == name).ok_or(STALE)?.clone();
+        } else if key == "source_style" {
             let Prop::Text(name) = v else {
                 return Err(BAD.into());
             };

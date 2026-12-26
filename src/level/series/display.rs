@@ -2,7 +2,7 @@
 //! принадлежит одной полилинии, запись в DWG не требуется.
 use super::{net, Mark};
 use ocs_plugin_api::{
-    drawing::OP_DRAWING_READ,
+    drawing::{OP_DRAWING_DRAWN, OP_DRAWING_READ},
     host::{HostApi, HostNotification as N, PluginRequestSender},
     ipc::protocol::{PluginRequest as Req, PluginResponse as Resp},
     ops::{
@@ -11,7 +11,7 @@ use ocs_plugin_api::{
     },
 };
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
@@ -26,7 +26,19 @@ enum Event {
     Closed(u64),
 }
 
+impl Event {
+    fn tab(&self) -> u64 {
+        match self {
+            Self::Refresh(job) => job.tab,
+            Self::Closed(tab) => *tab,
+        }
+    }
+}
+
 struct Job {
+    // Только версия полученной дельты. Ни ревизия чтения, ни последующий
+    // BumpGeometry не подтверждают ещё не обработанную версию.
+    version: Option<u64>,
     baseline: super::movement::Baseline,
     tab: u64,
     host: Box<dyn PluginRequestSender>,
@@ -35,6 +47,9 @@ struct Job {
 
 #[derive(Default)]
 struct Shown {
+    // Если публикация уже прочитанного набора сорвалась, следующая
+    // дельта должна восстановить и пропущенных владельцев.
+    retry_full: bool,
     grant: Option<ReadGrant>,
     owners: BTreeSet<u64>,
 }
@@ -267,6 +282,9 @@ impl Job {
         let host = self.host.as_ref();
         // Запрашиваем ревизию и наличие SPDS.NET. Для обычных DWG без
         // отметок не нужно передавать полный снимок документа.
+        if self.changed.as_ref().is_some_and(BTreeSet::is_empty) {
+            return Ok(());
+        }
         let mut query = json!({"space":"Model","xdata_app":"SPDS.NET","limit":1});
         if let Some(ids) = self
             .changed
@@ -275,11 +293,23 @@ impl Job {
         {
             query["handles"] = json!(ids.iter().map(|h| format!("{h:X}")).collect::<Vec<_>>());
         }
+        // Между выдачей разрешения и чтением во вкладке может смениться
+        // документ. После двух отказов SDK возвращает общее сообщение.
+        // Сохраняем код последнего отказа для очереди и диагностики.
+        let mut grant_refusal = None;
         let answer = ops::read_with_grant(
-            |req| invoke(host, req),
+            |req| {
+                grant_refusal = None;
+                let reply = invoke(host, req)?;
+                if ReadGrant::refused(&reply) {
+                    grant_refusal = reply.first_refusal();
+                }
+                Ok(reply)
+            },
             &mut shown.grant,
             &OpRequest::new(1, OP_DRAWING_READ, 1, query.to_string()),
-        )?;
+        )
+        .map_err(|error| grant_refusal.map_or(error, |reason| reason.text()))?;
         check(&answer)?;
         let Some(OpItemOutcome::Applied { summary_json }) =
             answer.results.first().map(|r| &r.outcome)
@@ -339,18 +369,40 @@ impl Job {
     }
 }
 
+fn superseded(error: &str) -> bool {
+    matches!(
+        error.split_once(':').map(|(code, _)| code),
+        Some("StaleRevision" | "UnknownHandle" | "NoReadGrant" | "UnknownGrant" | "GrantExpired")
+    )
+}
+
 fn run(rx: mpsc::Receiver<Event>) {
     let mut tabs = BTreeMap::<u64, Shown>::new();
-    while let Ok(first) = rx.recv() {
+    let mut pending = VecDeque::new();
+    while let Some(first) = pending.pop_front().or_else(|| rx.recv().ok()) {
         let mut latest = BTreeMap::<u64, Job>::new();
-        for event in std::iter::once(first).chain(rx.try_iter()) {
+        for event in std::iter::once(first)
+            .chain(pending.drain(..))
+            .chain(rx.try_iter())
+        {
             match event {
                 Event::Closed(tab) => {
                     tabs.remove(&tab);
                     latest.remove(&tab);
                 }
                 Event::Refresh(mut job) => {
+                    // Открытие документа и повторная активация вкладки
+                    // приходят без номера дельты. Разрешение привязано
+                    // к документу, даже если идентификатор вкладки прежний.
+                    if job.version.is_none() {
+                        tabs.entry(job.tab).or_default().grant = None;
+                    }
                     if let Some(prev) = latest.remove(&job.tab) {
+                        job.version = job.version.or(prev.version);
+                        if job.changed.as_ref().is_some_and(BTreeSet::is_empty) {
+                            // Пустая дельта не меняет снимок, ожидаемый Tracker.
+                            job.baseline = prev.baseline;
+                        }
                         job.changed = match (prev.changed, job.changed) {
                             (Some(mut a), Some(b)) => {
                                 a.extend(b);
@@ -363,22 +415,46 @@ fn run(rx: mpsc::Receiver<Event>) {
                 }
             }
         }
-        for (tab, mut job) in latest {
+        'jobs: for (tab, mut job) in latest {
             let shown = tabs.entry(tab).or_default();
+            if shown.retry_full {
+                job.changed = None;
+            }
             let mut answer = job.update(shown);
             // Серия ERASE/отмена/OOPS может сменить документ несколько раз
             // за один проход. На устаревшей ревизии запрашиваем новый снимок.
-            for delay in [0, 10, 40, 120] {
-                if !matches!(&answer,Err(e) if e.starts_with("StaleRevision:") || e.starts_with("UnknownHandle:"))
-                {
+            let mut delays = [0, 10, 40, 120].into_iter();
+            loop {
+                if !matches!(&answer,Err(e) if superseded(e)) {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(delay));
+                // Если уже поступила следующая дельта, объединяем её с
+                // незавершённой работой. Не подтверждаем старую версию
+                // и не теряем владельцев из ранее отправленных порций.
+                pending.extend(rx.try_iter());
                 job.changed = None;
+                if pending.iter().any(|e| e.tab() == tab) {
+                    pending.push_front(Event::Refresh(job));
+                    continue 'jobs;
+                }
+                let Some(delay) = delays.next() else { break };
+                std::thread::sleep(Duration::from_millis(delay));
                 answer = job.update(shown);
             }
+            shown.retry_full = answer.is_err();
+            // Обрабатываем пустую дельту в той же очереди, чтобы она
+            // не подтвердила незавершённое построение предыдущей версии.
+            if let (Ok(()), Some(version)) = (&answer, job.version) {
+                let req = OpRequest::new(
+                    1,
+                    OP_DRAWING_DRAWN,
+                    1,
+                    json!({"version":version}).to_string(),
+                );
+                answer = invoke(job.host.as_ref(), &req).and_then(|response| check(&response));
+            }
             if let Err(e) = answer {
-                eprintln!("[Open SPDS] Не удалось показать исходные отметки. {e}");
+                eprintln!("[Open SPDS] Не удалось обновить графику. {e}");
             }
         }
     }
@@ -386,7 +462,7 @@ fn run(rx: mpsc::Receiver<Event>) {
 
 impl Display {
     pub(crate) fn load(&mut self, host: &dyn HostApi) {
-        self.schedule(host, host.tab_id(), None);
+        self.schedule(host, host.tab_id(), None, None);
     }
 
     pub(crate) fn notify(
@@ -398,10 +474,11 @@ impl Display {
         self.movement.notify(host, event, selected);
         match event {
             N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => {
-                self.schedule(host, *tab_id, None)
+                self.schedule(host, *tab_id, None, None)
             }
             N::DocumentChangedDelta {
                 tab_id,
+                version,
                 added,
                 modified,
                 deleted,
@@ -418,9 +495,7 @@ impl Display {
                         .map(|h| h.value())
                         .collect::<BTreeSet<_>>()
                 });
-                if !changed.as_ref().is_some_and(BTreeSet::is_empty) {
-                    self.schedule(host, *tab_id, changed);
-                }
+                self.schedule(host, *tab_id, changed, Some(*version));
             }
             N::DocumentTabClosed { tab_id } => {
                 if let Some(queue) = &self.queue {
@@ -431,7 +506,13 @@ impl Display {
         }
     }
 
-    fn schedule(&mut self, host: &dyn HostApi, tab: u64, changed: Option<BTreeSet<u64>>) {
+    fn schedule(
+        &mut self,
+        host: &dyn HostApi,
+        tab: u64,
+        changed: Option<BTreeSet<u64>>,
+        version: Option<u64>,
+    ) {
         if tab != host.tab_id() {
             return;
         }
@@ -443,8 +524,13 @@ impl Display {
             std::thread::spawn(move || run(rx));
             tx
         });
-        let baseline = self.movement.invalidate(tab);
+        let baseline = if changed.as_ref().is_some_and(BTreeSet::is_empty) {
+            Default::default()
+        } else {
+            self.movement.invalidate(tab)
+        };
         let _ = queue.send(Event::Refresh(Job {
+            version,
             tab,
             host,
             changed,
@@ -457,6 +543,104 @@ mod tests {
     use super::*;
     use ocs_plugin_api::host::document::acadrust::DwgReader;
     use std::{fs, io::Cursor};
+
+    #[test]
+    fn only_a_stale_read_or_publication_is_retried() {
+        for code in [
+            "UnknownGrant",
+            "GrantExpired",
+            "NoReadGrant",
+            "UnknownHandle",
+            "StaleRevision",
+        ] {
+            assert!(superseded(&ops::OpRefusal::new(code, "stale").text()));
+        }
+        for code in ["ReadBudgetExhausted", "InvalidRequest", "PermissionDenied"] {
+            assert!(!superseded(&ops::OpRefusal::new(code, "stop").text()));
+        }
+    }
+
+    #[test]
+    fn stale_batch_reloads_all_owners_before_acknowledging_the_newest_delta() {
+        use ocs_plugin_api::{host::PluginRequestError, ops::OpItemResult};
+        use std::sync::{Arc, Mutex};
+
+        struct Script {
+            enqueue: Option<Sender<Event>>,
+            versions: Arc<Mutex<Vec<u64>>>,
+        }
+        impl Script {
+            fn refresh(self, version: u64) -> Event {
+                Event::Refresh(Job {
+                    version: Some(version),
+                    tab: 42,
+                    host: Box::new(self),
+                    changed: Some([version].into()),
+                    baseline: Default::default(),
+                })
+            }
+        }
+        impl PluginRequestSender for Script {
+            fn request(&self, req: Req) -> Result<Resp, PluginRequestError> {
+                let Req::OpInvoke { request } = req else {
+                    panic!("unexpected request")
+                };
+                let args: Value = serde_json::from_str(&request.items[0].args_json).unwrap();
+                let summary = match request.op_id.as_str() {
+                    ops::OP_READ_GRANT => json!({"grant_id":"test"}),
+                    OP_DRAWING_READ => {
+                        if let Some(tx) = &self.enqueue {
+                            assert_eq!(args["handles"], json!(["1"]));
+                            for version in [2, 3] {
+                                tx.send(
+                                    Script {
+                                        enqueue: None,
+                                        versions: self.versions.clone(),
+                                    }
+                                    .refresh(version),
+                                )
+                                .unwrap();
+                            }
+                            return Ok(Resp::Error("StaleRevision: superseded".into()));
+                        }
+                        assert!(args.get("handles").is_none());
+                        json!({"rev":3,"objects":[],"next":null})
+                    }
+                    OP_DRAWING_DRAWN => {
+                        self.versions
+                            .lock()
+                            .unwrap()
+                            .push(args["version"].as_u64().unwrap());
+                        args
+                    }
+                    op => panic!("unexpected operation {op}"),
+                };
+                Ok(Resp::OpResult(Box::new(OpResponse {
+                    request_id: request.request_id,
+                    results: vec![OpItemResult {
+                        item_id: 1,
+                        outcome: OpItemOutcome::Applied {
+                            summary_json: summary.to_string(),
+                        },
+                    }],
+                    undo_step: None,
+                })))
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        let versions = Arc::new(Mutex::new(Vec::new()));
+        tx.send(
+            Script {
+                enqueue: Some(tx.clone()),
+                versions: versions.clone(),
+            }
+            .refresh(1),
+        )
+        .unwrap();
+        drop(tx);
+        run(rx);
+        assert_eq!(*versions.lock().unwrap(), [3]);
+    }
 
     #[test]
     fn redraw_depends_on_host_changes_not_the_number_of_sent_items() {

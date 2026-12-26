@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
-from compatibility import run
+from compatibility import run, wait_graphics
 
 
 def generate_fixture(out):
@@ -68,7 +68,7 @@ def trial(proc, tmp, fixture, out, mode, index):
     if mode == "warm":
         act("start", cmd="SPDS_REGEN")
         assert len(plot("before")) == 14
-    if mode not in ("open", "wait-open"):
+    if mode not in ("open", "wait-open", "named-open"):
         act("select", clear=True)
         act("select", handles=[handles[i] for i in (0, 3, 6)])
         act("start", cmd="ERASE")
@@ -79,7 +79,9 @@ def trial(proc, tmp, fixture, out, mode, index):
         act("redo")
         save("redo")
         act("run", cmd="OOPS")
-    if mode in ("wait-open", "wait-oops"):
+    if mode in ("named-open", "named-oops"):
+        wait_graphics(send)
+    elif mode in ("wait-open", "wait-oops"):
         barrier = send("plugin_wait", quiet_ms=250, timeout_ms=5000)
         assert barrier["settled"], barrier
         print("plugin_wait", barrier["waited_ms"], flush=True)
@@ -97,6 +99,8 @@ def trial(proc, tmp, fixture, out, mode, index):
     act("start", cmd="SPDS_REGEN")
     control = plot("control")
     assert len(control) == 14
+    if mode.startswith("named-"):
+        assert first == control, (mode, index, first, control)
     return (ready["version"], mode, index, len(live), len(first), len(control), first == control)
 
 
@@ -114,7 +118,8 @@ def main():
     with (out / "results.csv").open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(("ocs", "mode", "trial", "owners", "first_text", "control_text", "equal"))
-        for mode in ("oops", "open", "warm", "pump", "regen", "sleep", "wait-open", "wait-oops"):
+        for mode in ("oops", "open", "warm", "pump", "regen", "sleep", "wait-open", "wait-oops",
+                     "named-open", "named-oops"):
             for index in range(1, trials + 1):
                 def check(proc, tmp):
                     result = trial(proc, tmp, fixture, out, mode, index)

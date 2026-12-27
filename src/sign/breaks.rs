@@ -187,6 +187,50 @@ impl Sign {
         }
         g.ink.extend_from_slice(&g.border[i..]);
     }
+    /// Обрыв области в СПДС.NET экспортируется заливкой с отверстием
+    /// и четырьмя полилиниями. Маски редактируемого чертежа не переносятся.
+    pub(crate) fn break_export(&self) -> Option<Vec<serde_json::Value>> {
+        use serde_json::json;
+        if !self.area_break() || self.val("ft") != "0" {
+            return None;
+        }
+        let profile = self.profile();
+        let mut parts = vec![];
+        let mut boundary = vec![];
+        let edges = profile.ink.chunks_exact(7);
+        if !edges.remainder().is_empty() || edges.len() != 4 {
+            return None;
+        }
+        for side in edges {
+            let mut pts = vec![side[0].at(0.), side[0].at(1.)];
+            pts.extend(side[2..].iter().map(|e| e.at(1.)));
+            pts.push(side[1].at(1.));
+            // На правой стороне внутренняя петля включает оба выпуска
+            // линии. Это две пары встречных рёбер с нулевой площадью.
+            let loop_points = if parts.len() == 1 {
+                &pts[..]
+            } else {
+                &pts[1..pts.len() - 1]
+            };
+            boundary.extend(loop_points.iter().map(|p| [p.0, p.1]));
+            if parts.len() >= 2 {
+                pts.reverse();
+            }
+            parts.push(json!({"kind":"polyline","points":pts.into_iter().map(|p|p.pt(0.)).collect::<Vec<_>>()}));
+        }
+        let outer: Vec<_> = profile
+            .guide
+            .iter()
+            .map(|edge| {
+                let a = edge.at(0.);
+                [a.0, a.1]
+            })
+            .collect();
+        boundary.reverse();
+        boundary.rotate_right(6);
+        parts.insert(0,json!({"kind":"hatch","pattern":"SOLID","loops":[outer,boundary],"open_inner":true,"color":[255,255,255]}));
+        Some(parts)
+    }
     pub(super) fn profile(&self) -> Profile {
         let a = self.path.pts[0];
         let b = self.path.pts[1];

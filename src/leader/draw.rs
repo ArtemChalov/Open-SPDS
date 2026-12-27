@@ -133,7 +133,11 @@ impl Leader {
                     line(out, p, q)
                 }
             }
-            "5" => fill(out, &[a, p, q]),
+            "5" => {
+                // У закрашенной стрелки СПДС.NET полный угол при вершине 20°.
+                let half = l * 10_f64.to_radians().tan();
+                fill(out, &[a, offset(b, v, half), offset(b, v, -half)])
+            }
             _ => (),
         }
     }
@@ -189,7 +193,9 @@ impl Leader {
             widths.iter().copied().fold(0., f64::max)
         };
         let w = if matches!(self.kind, Comb | Chain) {
-            w.max(8. * k)
+            // В экспорте СПДС.NET 24.1 обе короткие полки имеют длину
+            // 10,7 мм при отступах oh=1,5 мм слева и справа.
+            w.max(7.7 * k)
         } else {
             w
         };

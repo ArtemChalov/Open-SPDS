@@ -139,6 +139,29 @@ impl Axis {
         let ink = self.font.measure(&self.name, self.height);
         offset(center, [1., 0., 0.], ink.offset * self.factor())
     }
+    /// В экспортированном чертеже линия оси и сплошное оформление
+    /// могут иметь разные типы линий. Дробить окружность на дуги не нужно.
+    pub(crate) fn export_parts(&self, parts: &mut Vec<Value>) {
+        let [a, b] = self.points;
+        parts.push(if self.bulge == 0. {
+            json!({"kind":"line","a":a,"b":b})
+        } else {
+            json!({"kind":"polyline","vertices":[[a[0],a[1],self.bulge],[b[0],b[1]]]})
+        });
+        let h = self.height * self.factor();
+        for tip in [self.tip(0), self.tip(1)] {
+            for [a, b] in tip.lines() {
+                parts.push(json!({"kind":"line","a":a,"b":b,"linetype":"Continuous"}));
+            }
+            if tip.marked {
+                parts.push(json!({"kind":"circle","center":tip.center,"radius":self.radius*self.factor(),"linetype":"Continuous"}));
+                let [x, y, z] = tip.center;
+                let width = self.font.measure(&self.name, h).advance;
+                parts.push(json!({"kind":"text","at":[x-width/2.,y-h/2.,z],"value":self.name,
+                    "style":self.font.name,"height":h,"anchor":"baseline_left","width_factor":self.font.factor,"linetype":"ByLayer"}));
+            }
+        }
+    }
     pub(crate) fn graphics(&self, rev: Option<u64>) -> Value {
         self.graphics_with_arc_limit(rev, 96)
     }

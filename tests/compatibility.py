@@ -46,14 +46,9 @@ def check(proc, tmp):
     print("Open CAD Studio", ready["version"])
     send("new")
     doc = send("state", protocol=1)["document_id"]
-    # Отсутствие команды проверяем и через диспетчер, помимо состава ленты.
-    for name in ("SPDS_FIND",):
-        req = dict(op="start", protocol=1, document_id=doc, request_id=uuid.uuid4().hex, cmd=name)
-        proc.stdin.write(json.dumps(req) + "\n")
-        proc.stdin.flush()
-        result = json.loads(proc.stdout.readline())
-        assert not result["ok"] and name in result["error"], (name, str(result)[:300])
-    print("Unpublished commands unavailable OK")
+    for cmd in ("SPDS_SELECT", "SPDS_FIND", "SPDS_EXPORT_ACAD", "SPDS_ABOUT"):
+        dialog(cmd, submit=False)
+    print("General commands open and cancel OK")
     for cmd in ("SPDS_WELD", "SPDS_JOINT_WELD", "SPDS_SECTION", "SPDS_SLICE", "SPDS_VIEW", "SPDS_SECTION_TITLE", "SPDS_VIEW_TITLE",
                 "SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                 "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"):
@@ -83,6 +78,7 @@ def check(proc, tmp):
     verify()
     for ext in ("dwg", "dxf"):
         path = str(tmp / ("axes." + ext))
+        wait_graphics(send)
         assert send("save", path=path)["dropped_on_save"] == 0
         send("open", path=path)
         verify()

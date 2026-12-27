@@ -190,7 +190,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Result<Option<Mark>, String> {
         note: field(text, "cm")?.into(),
     };
     let scale = if net.annotative {
-        1. / doc.header.annotation_scale_value
+        crate::frame::paper::annotation_factor(doc, p.common.owner_handle)
     } else {
         1.
     };
@@ -231,6 +231,64 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Result<Option<Mark>, String> {
 }
 
 impl Mark {
+    /// Экспорт строится по полям стиля и точкам владельца. Экранный
+    /// сдвиг надписи для читаемости в примитивы чертежа не входит.
+    pub(crate) fn export_parts(&self, doc: &CadDocument) -> Result<Vec<serde_json::Value>, String> {
+        use serde_json::json;
+        let n = self.data.net.as_ref().ok_or(INVALID)?;
+        let style = doc
+            .objects
+            .values()
+            .find_map(|o| {
+                let ObjectType::XRecord(r) = o else {
+                    return None;
+                };
+                if r.name != KEY {
+                    return None;
+                }
+                let raw = record(r)?;
+                (field(raw, "tp").ok()? == "10" && field(raw, "nm").ok()? == n.style).then_some(raw)
+            })
+            .ok_or(INVALID)?;
+        let s = self.data.drawing_scale();
+        let horizontal = number(style, "oh").unwrap_or(0.9) * s;
+        let vertical = number(style, "ov").unwrap_or(0.9) * s;
+        let extra = number(style, "be").unwrap_or(1.5) * s;
+        let sign = self.data.direction();
+        let g = self.imported_geometry();
+        let [x, y] = g.lines[1][0];
+        let shelf = g.lines[1][1][1];
+        let z = self.origin[2];
+        let font = &self.format.font;
+        let width = g
+            .labels
+            .iter()
+            .map(|t| font.measure(&t.value, t.height).advance)
+            .fold(0., f64::max)
+            + extra;
+        let end = x + sign * width;
+        let poly = |ps: &[[f64; 2]]| json!({"kind":"polyline","points":ps.iter().map(|p|[p[0],p[1],z]).collect::<Vec<_>>()});
+        let mut parts = vec![
+            poly(&g.lines[0]),
+            poly(&g.lines[1]),
+            poly(&[[x, shelf], [end, shelf]]),
+            poly(&[g.lines[3][1], [x, y], g.lines[4][1]]),
+        ];
+        for (i, t) in g
+            .labels
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.value.is_empty())
+        {
+            let base = if i == 0 {
+                shelf + vertical
+            } else {
+                shelf - vertical - t.height
+            };
+            parts.push(json!({"kind":"text","value":t.value,"at":[x.min(end)+horizontal,base,z],"style":font.name,"height":t.height,"width_factor":font.factor}));
+        }
+        Ok(parts)
+    }
     pub(crate) fn imported_geometry(&self) -> Level {
         let mut g = self.geometry();
         g.handle = self.handle;

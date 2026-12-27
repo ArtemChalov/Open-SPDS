@@ -3,7 +3,7 @@ use super::*;
 // Локальная ось X направлена вправо у прямоугольного массива и влево
 // у полярного. Углы лучей отсчитываются по часовой стрелке.
 impl Grid {
-    fn dir(&self, i: usize) -> Pt {
+    pub(super) fn dir(&self, i: usize) -> Pt {
         radial(self.rotation + if i == 0 { 0. } else { PI * 0.5 })
     }
     pub(super) fn ray(&self, deg: f64) -> Pt {

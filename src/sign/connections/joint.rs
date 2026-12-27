@@ -8,8 +8,8 @@ fn chain(v: &mut Vec<Value>, pts: &[P]) {
 fn tip(v: &mut Vec<Value>, a: P, x: P, kind: &str) {
     let n = x.n();
     let b = a + x;
-    let c = b + n * 0.176327;
-    let d = b - n * 0.176327;
+    let c = b + n * 10_f64.to_radians().tan();
+    let d = b - n * 10_f64.to_radians().tan();
     match kind {
         "1" => fill(v, &[a, b, c]),
         "2" => draw::disk(v, a, x.len() * 0.5, 0., TAU),
@@ -111,6 +111,9 @@ impl Sign {
         Ok(())
     }
     pub(in crate::sign) fn draw_joint(&self, v: &mut Vec<Value>) {
+        self.joint_parts(v, false)
+    }
+    pub(in crate::sign) fn joint_parts(&self, v: &mut Vec<Value>, export: bool) {
         let a = self.path.pts[0];
         let b = self.path.pts[1];
         let u = (b - a).unit();
@@ -123,8 +126,19 @@ impl Sign {
         let dy = self.st("ov") * s;
         let radius = if self.val("cl") == "True" { 2. * s } else { 0. };
         let weld = self.val("ot") == "0";
-        line(v, a, b);
+        if !export {
+            line(v, a, b);
+        }
+        let start = v.len();
         tip(v, a, u * (self.n("as") * s), self.val("at"));
+        if export && matches!(self.val("at"), "1" | "5") && v.len() > start {
+            if let Some(pts) = v[start]["points"].as_array_mut() {
+                if pts.len() == 3 {
+                    pts.swap(1, 2);
+                }
+            }
+            v.push(serde_json::json!({"kind":"polyline","points":v[start]["points"]}));
+        }
         let mid = (a + b) * 0.5;
         symbol(v, mid, u, s, self.val("ot"));
         let mut label = self.val("cn").to_string();
@@ -133,26 +147,39 @@ impl Sign {
             label.push_str(self.val("nm"));
         }
         for (text, dir) in [(label.as_str(), 1.), (self.val("ct"), -1.)] {
-            let height = if dir > 0. { h } else { small };
+            let height = if dir > 0. || (export && text.is_empty()) {
+                h
+            } else {
+                small
+            };
             let offset = self.font.measure(text, height).advance * 0.5
                 + match self.val("ot") {
                     "2" | "3" => pad + 3. * s,
                     "0" => 0.,
                     _ => pad,
                 };
-            self.text(
-                v,
-                mid + u * offset + u.n() * ((dy + 0.5 * height) * side * dir),
-                text,
-                height,
-                u.ang(),
-            );
+            let center = mid + u * offset + u.n() * ((dy + 0.5 * height) * side * dir);
+            if export && text.is_empty() {
+                let t = (u.ang() + PI / 2.).rem_euclid(PI) - PI / 2.;
+                let at = center - P::at(t).n() * (height * 0.5);
+                v.push(
+                    serde_json::json!({"kind":"text","value":"","keep_empty":true,"height":height,
+                    "style":self.font.name,"at":at.pt(0.),"rotation_deg":t.to_degrees()}),
+                );
+            } else {
+                self.text(v, center, text, height, u.ang());
+            }
         }
         arc(v, b, radius, 0., TAU);
         if weld && self.val("mn") == "True" {
             let top = b + Y * (5. * s);
-            line(v, b, top);
-            line(v, top, top - X * (side * 3. * s));
+            let end = top - X * (side * 3. * s);
+            if export {
+                v.push(serde_json::json!({"kind":"polyline","points":[b.pt(0.),top.pt(0.),end.pt(0.)]}));
+            } else {
+                line(v, b, top);
+                line(v, top, end);
+            }
         }
         let mut text = self.val("gs").to_string();
         let mut suffix = String::new();
@@ -251,7 +278,13 @@ impl Sign {
         let length = after_marks + 2. * pad + rough;
         let base = b + X * (radius * side);
         let end = base + X * (length * side);
-        if length > 2. * pad {
+        if export {
+            let mut pts = vec![a.pt(0.), b.pt(0.)];
+            if length > 2. * pad {
+                pts.push(end.pt(0.));
+            }
+            v.push(serde_json::json!({"kind":"polyline","points":pts}));
+        } else if length > 2. * pad {
             line(v, b, end);
         }
         // Обе полки читаются слева направо, дополнительные знаки справа.
@@ -264,7 +297,13 @@ impl Sign {
             -dy - self.font.label_size(&format!("{text}{suffix}"), h).1
         };
         let pos = start + X * pad + Y * (baseline + 0.5 * h);
-        self.text(v, pos + X * (width * 0.5), &text, h, 0.);
+        if export && !leg {
+            text.push_str(&suffix);
+            suffix.clear();
+            self.text(v, pos + X * (title * 0.5), &text, h, 0.);
+        } else {
+            self.text(v, pos + X * (width * 0.5), &text, h, 0.);
+        }
         if leg {
             let p = pos + X * (width + pad * 0.5) - Y * (h * 0.5);
             chain(v, &[p, p + X * h, p + Y * h, p]);

@@ -35,7 +35,11 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Leader>, mode: &str) -> Re
     let styles = k.catalog(doc)?;
     let m = match &old {
         Some(m) => m.clone(),
-        None => Leader::fresh(doc, k, styles.current())?,
+        None => {
+            let mut item = Leader::fresh(doc, k, styles.current())?;
+            item.paper = crate::frame::paper::active_factor(host);
+            item
+        }
     };
     if mode == "SPDS_POSITION_FLIP" {
         let mut next = m.clone();

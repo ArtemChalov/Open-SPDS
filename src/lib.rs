@@ -26,7 +26,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, соединения, граничные формы, форматы, таблицы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, соединения, граничные формы, форматы, таблицы, редактор стилей, выбор объектов, поиск и замена, экспорт в AutoCAD и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -205,7 +205,8 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 10);
+    assert_eq!(groups.len(), 11);
+    assert!(groups[10].tools.iter().all(|t| matches!(t, RibbonItem::LargeTool(_))));
     // Порядок команд сам по себе не проверяет компактность панели.
     let [RibbonItem::LargeDropdown { items, default, .. }, RibbonItem::Tool(plan)] =
         groups[2].tools.as_slice()
@@ -329,6 +330,7 @@ fn release_ribbon_has_only_tested_commands() {
             ],
         ),
         ("Стили", vec![styles::COMMAND]),
+        ("Общие", vec!["SPDS_SELECT", "SPDS_FIND", "SPDS_EXPORT_ACAD", "SPDS_ABOUT"]),
     ];
     for (group, (title, ids)) in groups.iter().zip(expected) {
         assert_eq!(group.title, title);

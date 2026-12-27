@@ -67,7 +67,8 @@ pub(crate) fn write(
     if changes.is_empty() {
         return Ok(());
     }
-    if changes.len() > ocs_plugin_api::ops::MAX_OP_ITEMS {
+    // В API 107 у drawing.write свой предел для одной атомарной операции.
+    if changes.len() > ocs_plugin_api::ops::MAX_WRITE_ITEMS {
         return Err("Слишком много объектов для одной операции. Уменьшите выбор.".into());
     }
     let mut req = OpRequest::new(1, OP_DRAWING_WRITE, 0, String::new());

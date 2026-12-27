@@ -112,7 +112,7 @@ fn fresh(host: &dyn HostApi) -> Result<Plan, String> {
         mask: field(s, "ms")? == "1",
         annotative: field(s, "an")? == "1",
         scale: number(s, "us")?,
-        paper: 1. / host.document().header.annotation_scale_value,
+        paper: crate::frame::paper::active_factor(host),
         raw: s.into(),
     };
     m.validate()?;
@@ -192,7 +192,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Plan> {
         mask: flag(raw, "ms").ok()?,
         annotative: flag(raw, "an").ok()?,
         scale: number(raw, "us").ok()?,
-        paper: 1. / doc.header.annotation_scale_value,
+        paper: crate::frame::paper::annotation_factor(doc, p.common.owner_handle),
         raw: raw.into(),
     };
     m.validate().ok()?;

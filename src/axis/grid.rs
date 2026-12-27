@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use std::f64::consts::{PI, TAU};
 mod dialog;
 mod draw;
+mod export;
 mod properties;
 pub(crate) mod styles;
 pub(super) use dialog::{dispatch, edit};
@@ -18,7 +19,7 @@ const POLAR: &str = "spds.net.axisarcgrid";
 const INVALID_GRID: &str = "Проверьте шаги осей, марки и параметры массива.";
 const LIMIT:&str="Оформление массива превышает лимит графики API 107. Уменьшите число осей или отключите размеры.";
 const FAMILIES: [&str; 2] = ["spdsnetalgvg", "spdsnetalghg"];
-fn title(polar: bool) -> &'static str {
+pub(crate) fn title(polar: bool) -> &'static str {
     if polar {
         "Массив полярных осей"
     } else {

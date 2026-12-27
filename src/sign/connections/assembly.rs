@@ -321,6 +321,9 @@ impl Sign {
         self.set("wt", wt)
     }
     pub(in crate::sign) fn draw_assembly(&self, v: &mut Vec<Value>) {
+        self.assembly_loops(|pts, bulges| fill_loop(v, pts, bulges));
+    }
+    pub(in crate::sign) fn assembly_loops(&self, mut emit: impl FnMut(&[P], &[f64])) {
         let pts = &self.path.pts;
         let left = self.val("sl") == "1";
         let right = self.val("sr") == "1";
@@ -340,7 +343,7 @@ impl Sign {
                     let c = b + (c - b) * k;
                     let q = b + (b - a) * 0.414;
                     let g = 0.2 * (b - a).n().dot(c - b).signum();
-                    fill_loop(v, &[a, q, c, a], &[0., g, 0.]);
+                    emit(&[a, q, c, a], &[0., g, 0.]);
                 }
             }
             tp => {
@@ -350,12 +353,11 @@ impl Sign {
                     _ => (true, pts.len() >= 7),
                 };
                 if first {
-                    fill_loop(v, &pts[..4], &self.path.bulges)
+                    emit(&pts[..4], &self.path.bulges)
                 }
                 if second && pts.len() >= 7 {
                     let start = pts.len() - 4;
-                    fill_loop(
-                        v,
+                    emit(
                         &pts[start..],
                         self.path.bulges.get(start..).unwrap_or_default(),
                     );

@@ -28,6 +28,21 @@ fn item(kind: Kind) -> Leader {
     }
 }
 #[test]
+fn short_comb_and_chain_shelves_match_the_exported_reference() {
+    for kind in [Comb, Chain] {
+        let mut m = item(kind);
+        for k in [1., 100.] {
+            m.paper = k;
+            let g = m.graphics(None);
+            let line = g["parts"].as_array().unwrap().iter().rev()
+                .find(|p| p["kind"] == "line").unwrap();
+            let length = (line["b"][0].as_f64().unwrap() - line["a"][0].as_f64().unwrap()).abs();
+            assert!((length - 10.7 * k).abs() < 1e-8);
+        }
+    }
+}
+
+#[test]
 fn seven_owners_have_valid_parts_and_scale_text_only_when_annotative() {
     for k in KINDS {
         let mut m = item(k);

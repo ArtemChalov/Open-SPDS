@@ -1,5 +1,6 @@
 //! Панели оформления. До подтверждения данные остаются в команде.
 mod formats;
+mod general;
 mod notes;
 pub(crate) mod style;
 pub(crate) use crate::ribbon::formats::Kind as Cmd;
@@ -188,6 +189,9 @@ struct Dialog {
 static PENDING: std::sync::LazyLock<Mutex<HashMap<u64, Op>>> =
     std::sync::LazyLock::new(Default::default);
 pub(crate) fn dispatch(host: &mut dyn HostApi, id: &str) -> bool {
+    if general::dispatch(host, id) {
+        return true;
+    }
     if id.eq_ignore_ascii_case(APPLY) {
         let job = PENDING.lock().unwrap().remove(&host.tab_id());
         if let Some(op) = job {

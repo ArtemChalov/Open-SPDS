@@ -6,6 +6,34 @@ use ocs_plugin_api::host::{
     Handle, HostSettingValue, TableOperation,
 };
 
+// При обходе всего чертежа масштаб определяет владелец, а не вкладка,
+// на которой пользователь открыл поиск или экспорт.
+pub(crate) fn annotation_factor(
+    doc: &ocs_plugin_api::host::document::acadrust::CadDocument,
+    owner: Handle,
+) -> f64 {
+    if !owner.is_null()
+        && doc.block_records.iter().any(|b| {
+            b.handle == owner
+                && b.name
+                    .get(..12)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("*Paper_Space"))
+        })
+    {
+        1.
+    } else {
+        1. / doc.header.annotation_scale_value
+    }
+}
+
+pub(crate) fn active_factor(host: &dyn HostApi) -> f64 {
+    if active(host).is_some() {
+        1.
+    } else {
+        1. / host.document().header.annotation_scale_value
+    }
+}
+
 pub(crate) fn layouts(
     doc: &ocs_plugin_api::host::document::acadrust::CadDocument,
 ) -> impl Iterator<Item = &E> {

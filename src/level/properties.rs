@@ -45,7 +45,7 @@ pub(crate) fn row(
     }
 }
 
-fn plan_section(marks: &[plan::net::Plan], fonts: &[Font]) -> Section {
+pub(crate) fn plan_section(marks: &[plan::net::Plan], fonts: &[Font]) -> Section {
     use plan::net::Border;
     let choice = || Editor::Choice(vec!["Да".into(), "Нет".into()]);
     let yes = |v: bool| Value::Text(if v { "Да" } else { "Нет" }.into());
@@ -179,7 +179,7 @@ fn edit_plans(
     result
 }
 
-fn net_section(marks: &[Values], fonts: &[Font], readonly: bool) -> Section {
+pub(crate) fn net_section(marks: &[Values], fonts: &[Font], readonly: bool) -> Section {
     let net = || marks.iter().map(|m| m.net.as_ref().unwrap());
     let yes = |v: bool| Value::Text(if v { "Да" } else { "Нет" }.into());
     let num = || Editor::Number {

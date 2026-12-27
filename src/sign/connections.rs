@@ -133,6 +133,9 @@ impl Sign {
         m.sketch(w, h)
     }
     pub(super) fn draw_weld(&self, v: &mut Vec<Value>) {
+        self.weld_parts(v, false)
+    }
+    pub(super) fn weld_parts(&self, v: &mut Vec<Value>, export: bool) {
         let tp = self.n("tp") as usize;
         let (butt, cross, intermittent, hidden) =
             (tp & 8 != 0, tp & 4 != 0, tp & 2 != 0, tp & 1 != 0);
@@ -170,7 +173,7 @@ impl Sign {
                     line(v, at(lo).0, at(hi).0)
                 }
             };
-            if !hidden {
+            if !hidden && !export {
                 base(v, 0., len)
             }
             // СПДС.NET поворачивает непрерывный ряд по касательной. В сериях

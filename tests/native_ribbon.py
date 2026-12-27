@@ -60,7 +60,7 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Соединения", "Граничные формы", "Форматы", "Стили"], list(spds)
+    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Соединения", "Граничные формы", "Форматы", "Стили", "Общие"], list(spds)
     assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
@@ -90,6 +90,8 @@ def check(proc, tmp):
         ["SPDS_STAMP","SPDS_STAMP_NEW","SPDS_SCHEDULE"], ["SPDS_TABLE_COLLECT"],
         ["SPDS_NOTE","SPDS_LIBRARY"], ["SPDS_TABLE"], ["SPDS_FRAME"]]
     assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
+
+    assert list(map(entries, spds["Общие"])) == [["SPDS_SELECT"], ["SPDS_FIND"], ["SPDS_EXPORT_ACAD"], ["SPDS_ABOUT"]]
 
     # В keytips виден первый уровень выдвижной панели. Вложенные варианты
     # точек и порядка отрисовки проверяем дополнительно.
@@ -307,8 +309,8 @@ def all_commands(proc, tmp):
                 count += 1
                 seen.add(target)
                 print("RIBBON", panel, button["target"], target, "OK", flush=True)
-    assert len(seen) == 153 and count == 155
-    print("155 ribbon entries, 153 distinct commands OK")
+    assert len(seen) == 157 and count == 159
+    print("159 ribbon entries, 157 distinct commands OK")
 
 
 if __name__ == "__main__":

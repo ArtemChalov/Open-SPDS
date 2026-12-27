@@ -49,7 +49,7 @@ fn arrow(v: &mut Parts, a: P, u: P, len: f64) {
 }
 // u направлен от конца полилинии внутрь. Параметр a задаёт размер
 // знака, b — длину хвоста крюка или отступ поперечины от торца.
-fn end(v: &mut Parts, a: P, u: P, i: usize, size: f64, offset: f64, scale: f64) {
+pub(super) fn end(v: &mut Parts, a: P, u: P, i: usize, size: f64, offset: f64, scale: f64) {
     let n = u.n();
     let r = size * 0.5;
     let d = n * r;

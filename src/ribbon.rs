@@ -37,6 +37,15 @@ commands! {
     Recalc,"SPDS_LEVEL_ALIGN","Выровнять отметки",glyph!("M2 7h9L8 10 5 7M2 17h9l-3 3-3-3","M17 4v16m-3-13 3-3 3 3m-6 10 3 3 3-3");
     Plan,level::plan::PREFIX,"Отметка уровня на плане",glyph!("M3 3h18v18H3z","M17.5 12a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0");
 }
+pub(crate) mod general {
+    use super::*;
+    commands! {
+        Select,"SPDS_SELECT","Выбор\nобъектов СПДС",glyph!("M3 3h4m4 0h4m4 0h2v3M3 7v4m0 4v3h4m4 0h2M21 10v2","M6 6h11v4M6 6v9h5m2-5 8 6-4 1-2 4z");
+        Find,"SPDS_FIND","Найти\nи заменить",glyph!("M6 13l4-9 4 9m-7-3h6","M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0m-2 6 6 6");
+        Export,"SPDS_EXPORT_ACAD","Экспорт\nв AutoCAD",glyph!("M15 20H4V3h10l5 5v3M14 3v5h5","M9 15h13m-4-4 4 4-4 4");
+        About,"SPDS_ABOUT","О программе",glyph!("M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0","M10 10h2v7m-2 0h4M12 6v.5");
+    }
+}
 pub(crate) mod formats {
     use super::*;
     commands! {
@@ -424,6 +433,14 @@ pub fn groups() -> Vec<RibbonGroup> {
                     "M12 21l1-4 7-7 2 2-7 7zM18 12l2 2"
                 ),
             )))],
+        },
+        RibbonGroup {
+            title: "Общие",
+            tools: {
+                use general::Kind::*;
+                [Select, Find, Export, About].into_iter()
+                    .map(|k| RibbonItem::LargeTool(button(k.item()))).collect()
+            },
         },
     ];
     native::groups().into_iter().chain(panels).collect()

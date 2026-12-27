@@ -107,7 +107,7 @@ fn from_style(host: &dyn HostApi, raw: &str, local: bool) -> Result<Axis, String
         annotative: pref.fixed_scale().is_none()
             && field(&style, "an").map_err(|_| INVALID)? == "1",
         scale: pref.fixed_scale().unwrap_or(n("us")?),
-        paper: 1. / doc.header.annotation_scale_value,
+        paper: crate::frame::paper::active_factor(host),
         style,
         raw: String::new(),
     };
@@ -235,7 +235,10 @@ fn decode(
         font: Font::for_doc(doc).into_iter().find(|f| f.name == *name)?,
         annotative: flag(raw, "an").ok()?,
         scale: n("us")?,
-        paper: 1. / doc.header.annotation_scale_value,
+        paper: doc.get_entity(handle).map_or_else(
+            || 1. / doc.header.annotation_scale_value,
+            |e| crate::frame::paper::annotation_factor(doc, e.common().owner_handle),
+        ),
         style: style.into(),
         raw: raw.into(),
     };

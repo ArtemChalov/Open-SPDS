@@ -243,7 +243,21 @@ fn owner_graphics(
 ) -> Option<Value> {
     if let Some(item) = masks.replacement(doc, e, rev) {
         Some(item)
-    } else if let Ok(Some(mark)) = net::read(doc, e) {
+    } else {
+        spds_graphics(scales, copies, doc, e, rev)
+    }
+}
+
+// Экспорт использует графику самого объекта. Временное перекрытие соседних
+// линий при показе масок не превращает их в объекты СПДС.
+pub(crate) fn spds_graphics(
+    scales: &crate::sign::ViewScales,
+    copies: Option<&crate::sign::CopyEdits>,
+    doc: &ocs_plugin_api::host::Document,
+    e: &ocs_plugin_api::host::EntityType,
+    rev: Option<u64>,
+) -> Option<Value> {
+    if let Ok(Some(mark)) = net::read(doc, e) {
         Some(graphics(&mark, rev))
     } else if let Some(mark) = crate::level::plan::net::read(doc, e) {
         Some(mark.graphics(rev))

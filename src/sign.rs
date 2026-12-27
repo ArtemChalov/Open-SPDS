@@ -20,6 +20,7 @@ pub(crate) mod breaks;
 mod command;
 mod connections;
 mod draw;
+mod export;
 mod fields;
 mod geometry;
 mod scales;
@@ -62,7 +63,7 @@ const KINDS: [Kind; 9] = [
     Node, Slope, End, Fragment, Change, Marker, Range, Room, Hole,
 ];
 const VIEWS: [Kind; 3] = [Cut, View, Caption];
-fn all_kinds() -> impl Iterator<Item = Kind> {
+pub(crate) fn all_kinds() -> impl Iterator<Item = Kind> {
     KINDS
         .into_iter()
         .chain(VIEWS)
@@ -87,7 +88,7 @@ impl Kind {
             "23", "24", "25", "26",
         ][self as usize]
     }
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         if self == Caption {
             "spds.net.viewlabel"
         } else if self == Room {
@@ -118,7 +119,7 @@ impl Kind {
             "spds.net.deadjoint",
         ][self as usize]
     }
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         [
             "Обозначение узла",
             "Обозначение уклона",
@@ -549,15 +550,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
         raw: raw.into(),
         style,
         font,
-        paper: if matches!(k, Boundary | Weld | Joint)
-            && doc.block_records.iter().any(|b| {
-                b.handle == common.owner_handle
-                    && b.name.to_ascii_lowercase().starts_with("*paper_space")
-            }) {
-            1.
-        } else {
-            1. / doc.header.annotation_scale_value
-        },
+        paper: crate::frame::paper::annotation_factor(doc, common.owner_handle),
     };
     // Даже для слишком плотного рисунка оставляем доступ к параметрам:
     // можно увеличить шаг, не заменяя владельца и его неизвестные поля.

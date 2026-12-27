@@ -45,16 +45,13 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
         Sign::fresh(doc, k, cat.current())?
     };
     let from_poly = matches!(cmd, "SPDS_BOUNDARY_POLY" | "SPDS_WELD_POLY");
+    if old.is_none() {
+        m.paper = crate::frame::paper::active_factor(host);
+    }
     if old.is_none() && CONNECTIONS.contains(&k) {
-        if crate::frame::paper::active(host).is_some() {
-            m.paper = 1.;
-        }
         m.connection_type(cmd)?;
     }
     if k == Boundary && old.is_none() {
-        if crate::frame::paper::active(host).is_some() {
-            m.paper = 1.;
-        }
         if from_poly {
             m.set("sd", 1)?;
         }

@@ -79,6 +79,48 @@ impl Sign {
         out.truncate(ocs_plugin_api::dialog::MAX_SKETCH_ITEMS);
         out
     }
+    /// В DWG штрихи ANSI31 описываются именем рисунка и двумя кромками.
+    /// На выпуклых поворотах используем те же пересечения, что и при печати.
+    pub(super) fn boundary_hatch(&self) -> Option<serde_json::Value> {
+        if self.val("ft") != "0" || self.path.closed {
+            return None;
+        }
+        let k = self.factor();
+        let w = self.n("bh") * k * if self.val("sd") == "0" { 1. } else { -1. };
+        let mut edges: Vec<_> = self.path.edges().map(|edge| Edge::new(edge, w)).collect();
+        if edges.is_empty() || edges.iter().any(|e| e.ratio() <= EPS) {
+            return None;
+        }
+        for i in 1..edges.len() {
+            let (l, r) = join(edges[i - 1], edges[i]);
+            edges[i - 1].hi = l;
+            edges[i].lo = r;
+        }
+        let mut ring: Vec<_> = self
+            .path
+            .pts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| [p.0, p.1, self.path.bulge(i)])
+            .collect();
+        for e in edges.iter().rev() {
+            let end = e.offset(e.hi);
+            let start = e.offset(e.lo);
+            let bulge = ((e.lo - e.hi) * e.turn / 4.).tan();
+            if let Some(last) = ring
+                .last_mut()
+                .filter(|v| (v[0] - end.0).hypot(v[1] - end.1) < EPS)
+            {
+                last[2] = bulge;
+            } else {
+                ring.push([end.0, end.1, bulge]);
+            }
+            ring.push([start.0, start.1, 0.]);
+        }
+        Some(
+            serde_json::json!({"kind":"hatch","loops":[ring],"pattern":"ANSI31","scale":self.n("bs")*k/4.5,"angle_deg":self.n("bf").to_degrees()}),
+        )
+    }
     pub(super) fn draw_boundary(&self, v: &mut Parts) {
         let ft = self.n("ft") as usize;
         let s = self.factor();

@@ -59,7 +59,7 @@ impl Kind {
     fn idx(self) -> usize {
         self as usize - 3
     }
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         [
             "Позиционная выноска",
             "Выноска для многослойных конструкций",
@@ -81,7 +81,7 @@ impl Kind {
             "SPDS_CUT_LEADER",
         ][self.idx()]
     }
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         [
             "spds.net.posleader",
             "spds.net.mtextleader",
@@ -253,7 +253,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Leader> {
         style,
         font: main,
         small,
-        paper: 1. / doc.header.annotation_scale_value,
+        paper: crate::frame::paper::annotation_factor(doc, common.owner_handle),
     };
     m.check().ok()?;
     Some(m)

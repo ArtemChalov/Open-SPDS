@@ -1,6 +1,7 @@
 //! Штатная дополнительная графика Open CAD Studio. Каждый элемент пакета
 //! принадлежит одной полилинии, запись в DWG не требуется.
 use super::{net, Mark};
+use crate::sign::breaks::Masks;
 use ocs_plugin_api::{
     drawing::{OP_DRAWING_DRAWN, OP_DRAWING_READ},
     host::{HostApi, HostNotification as N, PluginRequestSender},
@@ -40,6 +41,7 @@ struct Job {
     // BumpGeometry не подтверждают ещё не обработанную версию.
     version: Option<u64>,
     baseline: super::movement::Baseline,
+    copies: Option<crate::sign::CopyEdits>,
     tab: u64,
     host: Box<dyn PluginRequestSender>,
     changed: Option<BTreeSet<u64>>,
@@ -50,6 +52,7 @@ struct Shown {
     // Если публикация уже прочитанного набора сорвалась, следующая
     // дельта должна восстановить и пропущенных владельцев.
     retry_full: bool,
+    has_masks: bool,
     grant: Option<ReadGrant>,
     owners: BTreeSet<u64>,
 }
@@ -230,16 +233,25 @@ pub(super) fn written(mark: &Mark, handle: &str) -> Option<(u64, Value)> {
 }
 
 fn owner_graphics(
+    masks: &Masks,
+    copies: Option<&crate::sign::CopyEdits>,
     doc: &ocs_plugin_api::host::Document,
     e: &ocs_plugin_api::host::EntityType,
     rev: Option<u64>,
 ) -> Option<Value> {
-    if let Ok(Some(mark)) = net::read(doc, e) {
+    if let Some(item) = masks.replacement(doc, e, rev) {
+        Some(item)
+    } else if let Ok(Some(mark)) = net::read(doc, e) {
         Some(graphics(&mark, rev))
     } else if let Some(mark) = crate::level::plan::net::read(doc, e) {
         Some(mark.graphics(rev))
     } else if let Some(sign) = crate::sign::read(doc, e) {
-        Some(sign.graphics(rev))
+        Some(
+            copies
+                .and_then(|c| c.preview(&sign))
+                .unwrap_or(&sign)
+                .graphics(rev),
+        )
     } else if let Some(leader) = crate::leader::read(doc, e) {
         Some(leader.graphics(rev))
     } else if let Some(axis) = crate::axis::read(doc, e) {
@@ -254,9 +266,15 @@ fn owner_graphics(
 // весь набор нашего плагина, включая больше не существующих владельцев.
 pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
     let doc = host.document();
+    let masks = Masks::new(doc);
     let items = doc
         .model_space_entities()
-        .filter_map(|e| Some((e.common().handle.value(), owner_graphics(doc, e, None)?)))
+        .filter_map(|e| {
+            Some((
+                e.common().handle.value(),
+                owner_graphics(&masks, None, doc, e, None)?,
+            ))
+        })
         .collect::<Vec<_>>();
     let mut owners = BTreeSet::new();
     let cleared = send(
@@ -286,11 +304,10 @@ impl Job {
             return Ok(());
         }
         let mut query = json!({"space":"Model","xdata_app":"SPDS.NET","limit":1});
-        if let Some(ids) = self
-            .changed
-            .as_ref()
-            .filter(|ids| ids.len() <= ops::MAX_OP_ITEMS)
-        {
+        // Перемещение маски меняет и графику соседей. Снятие последней
+        // маски должно очистить в том числе старые замены обычных линий.
+        let mut changed = self.changed.as_ref().filter(|_| !shown.has_masks);
+        if let Some(ids) = changed.filter(|ids| ids.len() <= ops::MAX_OP_ITEMS) {
             query["handles"] = json!(ids.iter().map(|h| format!("{h:X}")).collect::<Vec<_>>());
         }
         // Между выдачей разрешения и чтением во вкладке может смениться
@@ -320,18 +337,26 @@ impl Job {
             serde_json::from_str(summary_json).map_err(|e| e.to_string())?;
         let mut baseline = None;
         let mut owners = BTreeMap::new();
+        let mut has_masks = false;
         if !page.objects.is_empty() {
             let Resp::Document(doc) = request(host, || Req::DocumentSnapshot)? else {
                 return Err("Не удалось получить данные отметок".into());
             };
             baseline = Some(super::movement::Snapshot::read(&doc));
+            let masks = Masks::new(&doc);
+            has_masks = masks.active();
+            if has_masks {
+                changed = None;
+            }
             // drawing.read ещё не отдаёт словарь полилинии с XRecord.
             for e in doc.model_space_entities() {
                 let h = e.common().handle.value();
-                if self.changed.as_ref().is_some_and(|ids| !ids.contains(&h)) {
+                if changed.is_some_and(|ids| !ids.contains(&h)) {
                     continue;
                 }
-                if let Some(item) = owner_graphics(&doc, e, Some(page.rev)) {
+                if let Some(item) =
+                    owner_graphics(&masks, self.copies.as_ref(), &doc, e, Some(page.rev))
+                {
                     owners.insert(h, item);
                 }
             }
@@ -340,9 +365,7 @@ impl Job {
             .owners
             .iter()
             .copied()
-            .filter(|h| {
-                self.changed.as_ref().is_none_or(|ids| ids.contains(h)) && !owners.contains_key(h)
-            })
+            .filter(|h| changed.is_none_or(|ids| ids.contains(h)) && !owners.contains_key(h))
             .map(|h| (h, json!({"owner":format!("{h:X}")})))
             .collect();
         let updated = send(
@@ -362,6 +385,7 @@ impl Job {
         if let Some(snapshot) = baseline {
             let _ = self.baseline.set(std::sync::Arc::new(snapshot));
         }
+        shown.has_masks = has_masks;
         if updated || cleared {
             request(host, || Req::BumpGeometry)?;
         }
@@ -444,7 +468,9 @@ fn run(rx: mpsc::Receiver<Event>) {
             shown.retry_full = answer.is_err();
             // Обрабатываем пустую дельту в той же очереди, чтобы она
             // не подтвердила незавершённое построение предыдущей версии.
-            if let (Ok(()), Some(version)) = (&answer, job.version) {
+            // COPY показывает размещённые марки до выхода из команды.
+            // Подтверждаем запись только после обновления их XRecord.
+            if let (Ok(()), Some(version), None) = (&answer, job.version, &job.copies) {
                 let req = OpRequest::new(
                     1,
                     OP_DRAWING_DRAWN,
@@ -471,7 +497,16 @@ impl Display {
         event: &N,
         selected: Option<&super::movement::Baseline>,
     ) {
+        let commit = match event {
+            N::CommandStateChanged { tab_id, .. } => {
+                self.movement.pending_copy(*tab_id).map(|v| (*tab_id, v))
+            }
+            _ => None,
+        };
         self.movement.notify(host, event, selected);
+        if let Some((tab, version)) = commit {
+            self.schedule(host, tab, None, Some(version));
+        }
         match event {
             N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => {
                 self.schedule(host, *tab_id, None, None)
@@ -535,6 +570,7 @@ impl Display {
             host,
             changed,
             baseline,
+            copies: self.movement.preview(tab),
         }));
     }
 }
@@ -577,6 +613,7 @@ mod tests {
                     host: Box::new(self),
                     changed: Some([version].into()),
                     baseline: Default::default(),
+                    copies: None,
                 })
             }
         }

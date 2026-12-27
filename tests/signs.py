@@ -72,8 +72,10 @@ def check(proc, tmp, scenario=None):
         else:
             act("input", kind="point", point=[p[0]*k,p[1]*k,0])
 
-    def save(name):
+    def save(name, *, settle=False):
         clear()
+        if settle:
+            wait_graphics(send)
         path = out/name
         assert send("save",path=str(path))["dropped_on_save"] == 0
         return path
@@ -82,14 +84,14 @@ def check(proc, tmp, scenario=None):
     def model():
         return {r['handle']:r for r in send("query")["entities"]}
 
-    def plot(name,k=1,minimum=10,window=None):
+    def plot(name,k=1,minimum=10,window=None,**settings):
         window=window or [0,0,320*k,160*k]
         clear()
         wait_graphics(send)
         for ext in ("svg","pdf"):
             path=out/(name+"."+ext)
             act("plot",path=str(path),paper="A3",orientation="Landscape",layout="Model",
-                area="window",window=window,center=True,scale=f"1:{k}")
+                area="window",window=window,center=True,scale=f"1:{k}",**settings)
             assert path.stat().st_size>1000
         act("capture",layout="Model",renderer="cpu",bounds=window,view="region",
             aspect_fit=True,max_dimension=1600,include_spatial=False,path=str(out/(name+".png")))
@@ -287,7 +289,8 @@ def check(proc, tmp, scenario=None):
             point(None)
             copy,=set(model())-set(before)
             if i==1:
-                assert abs(grips(copy)[99][1]-310)<1e-7
+                tip = grips(copy)[99]
+                assert abs(tip[1]-310)<1e-7, (h, copy, tip)
             original=edit(h)
             edit(copy,"us=1.5")
             assert edit(h)==original and edit(copy)["us"]["Number"]==1.5

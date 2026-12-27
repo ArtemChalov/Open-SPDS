@@ -55,7 +55,12 @@ fn unique(page: Page, version: u64, copy: bool) -> HashMap<u64, Matrix> {
     for edit in page.edits {
         // При Undo/Redo восстановлены и вершины, и записи. Действия
         // до границы истории нельзя применять к текущему объекту.
-        if edit.operation == "history" || edit.version > version {
+        // Если U внутри COPY уже отменил более позднее размещение,
+        // оставшиеся копии проверяются по их дескрипторам при записи.
+        if copy && edit.version > version && edit.operation == "history" {
+            continue;
+        }
+        if edit.operation == "history" || (!copy && edit.version > version) {
             return HashMap::new();
         }
         let expected = if copy {
@@ -89,7 +94,11 @@ fn unique(page: Page, version: u64, copy: bool) -> HashMap<u64, Matrix> {
             // Для нескольких преобразований за одну дельту сохраняем
             // проверенный расчёт по геометрии обеих полилиний.
             if seen.insert(key) {
-                found.insert(key, edit.matrix);
+                // Журнал мог уже увидеть следующую точку COPY. Матрицы
+                // последующих копий будут прочитаны по их собственным дельтам.
+                if edit.version <= version {
+                    found.insert(key, edit.matrix);
+                }
             } else {
                 found.remove(&key);
             }
@@ -143,6 +152,24 @@ mod tests {
         assert_eq!(apply(&ids[&0xA2], P(50., 130.)), P(60., 150.));
         assert!(unique(test_page(), 3, false).is_empty());
     }
+    #[test]
+    fn later_placements_and_undo_do_not_hide_the_current_copy() {
+        let mut p = test_page();
+        let mut second = test_page().edits.remove(0);
+        second.version = 4;
+        second.copies[0][1] = "B0".into();
+        p.edits.push(second);
+        let mut undo = test_page().edits.remove(0);
+        undo.version = 5;
+        undo.operation = "history".into();
+        undo.copies.clear();
+        p.edits.push(undo);
+        p.version = 5;
+        let found = unique(p, 3, true);
+        assert_eq!(found.len(), 1);
+        assert!(found.contains_key(&0xA2));
+    }
+
     #[test]
     fn rotation_uses_the_world_origin_and_only_the_changed_owner() {
         let mut p = test_page();

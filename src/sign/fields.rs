@@ -149,6 +149,25 @@ fn fields(k: Kind) -> Vec<Spec> {
             ("ms", "Масштаб измерений", Num(0.000001, 1e12)),
             ("ph2", "Высота малого текста", size),
         ],
+        Break => vec![
+            ("ir", "Область обрыва", Bool),
+            (
+                "ft",
+                "Форма",
+                List(&["Линейный", "Криволинейный", "Цилиндрический"], 0),
+            ),
+            ("fl", "Линия", List(&["Первая", "Вторая", "Обе"], 0)),
+            ("sd", "Сторона", List(&["Слева", "Справа"], 0)),
+            ("hh", "Расстояние между началами", Num(0., 1e12)),
+            ("ha", "Угол смещения, °", Num(0., 180.)),
+            ("hl", "Длина второй границы", Num(0., 1e12)),
+            ("dh", "Поле по горизонтали", Num(0., 1e12)),
+            ("dv", "Поле по вертикали", Num(0., 1e12)),
+            ("of", "Выступ", Num(0., 10000.)),
+            ("ln", "Поперечный размер", size),
+            ("ht", "Продольный размер", size),
+            ("wr", "Отношение длины к высоте волны", Num(1.01, 10000.)),
+        ],
         Hole => vec![
             ("dm", "Диаметр", Num(0.001, 1e12)),
             ("rt", "Поворот, °", Num(-360., 360.)),
@@ -170,6 +189,17 @@ fn fields(k: Kind) -> Vec<Spec> {
     f
 }
 impl Sign {
+    fn editable_field(&self, key: &str) -> bool {
+        if self.kind != Break {
+            return true;
+        }
+        match key {
+            "ir" | "of" | "wr" | "ln" | "ht" => false,
+            "dh" | "dv" => self.area_break(),
+            "fl" | "ft" | "sd" | "hh" | "ha" | "hl" => !self.area_break(),
+            _ => true,
+        }
+    }
     pub(super) fn validate_fields(&self) -> Result<(), String> {
         for (key, label, t) in fields(self.kind) {
             let v = field(&self.raw, key)?;
@@ -199,10 +229,12 @@ impl Sign {
         Ok(())
     }
     fn display_number(&self, key: &str, n: f64) -> f64 {
-        if self.kind == Hole && key == "rt" {
-            n.to_degrees()
-        } else {
-            n
+        match (self.kind, key) {
+            // В xd27 прямой угол записан как 1.5707963267949.
+            // Нормализуем только показ, исходная строка остаётся у владельца.
+            (Break, "ha") if (n - PI * 0.5).abs() < 1e-14 => 90.,
+            (Hole, "rt") | (Break, "ha") => n.to_degrees(),
+            _ => n,
         }
     }
     fn value(&self, key: &str, t: Field) -> V {
@@ -226,6 +258,9 @@ impl Sign {
         }
         match (t, value) {
             (Text(_), V::Text(s)) => self.set(key, s)?,
+            (Num(..), V::Number(n)) if self.kind == Break && key != "us" => {
+                self.set_break_dimension(key, if key == "ha" { n.to_radians() } else { *n })?
+            }
             (Num(..), V::Number(n)) if self.kind == Hole && key == "rt" => {
                 self.set(key, n.to_radians())?
             }
@@ -257,6 +292,9 @@ impl Sign {
                 V::Text(format!("Общая площадь  {}", self.area_label())),
             )]
             .into(),
+            Break if self.path.valid() => {
+                [("break_view".into(), V::Sketch(self.sketch(460., 120.)))].into()
+            }
             Hole if self.path.valid() => {
                 [("hole_view".into(), V::Sketch(self.sketch(460., 130.)))].into()
             }
@@ -300,6 +338,9 @@ impl Sign {
         }
         let mut group = vec![];
         for (key, label, t) in fields(self.kind) {
+            if !self.editable_field(key) {
+                continue;
+            }
             let c = match (t, self.value(key, t)) {
                 (Text(_), V::Text(default)) => C::Text {
                     id: key.into(),
@@ -342,6 +383,14 @@ impl Sign {
                 align_h: None,
             })
         }
+        if self.kind == Break && self.path.valid() {
+            add(C::Sketch {
+                id: "break_view".into(),
+                width: 460.,
+                height: 120.,
+                items: self.sketch(460., 120.),
+            })
+        }
         if self.kind == Hole && self.path.valid() {
             add(C::Sketch {
                 id: "hole_view".into(),
@@ -357,6 +406,7 @@ impl Sign {
         m.assign(s, fonts)?;
         let mut values: Values = fields(self.kind)
             .into_iter()
+            .filter(|(key, _, _)| m.editable_field(key))
             .map(|(key, _, t)| (key.into(), m.value(key, t)))
             .collect();
         if self.kind.views() {
@@ -377,7 +427,9 @@ impl Sign {
             fonts,
         )?;
         for (key, _, t) in fields(self.kind) {
-            m.change(key, t, v.get(key).ok_or(BAD)?)?
+            if m.editable_field(key) {
+                m.change(key, t, v.get(key).ok_or(BAD)?)?
+            }
         }
         if self.kind.views() {
             m.font = fonts.get(index(v, "view_font")?).ok_or(STALE)?.clone();
@@ -415,6 +467,9 @@ pub(crate) fn section(doc: &CadDocument, items: &[Sign]) -> Section {
         ))
     }
     for (key, label, t) in fields(k) {
+        if !items.iter().all(|m| m.editable_field(key)) {
+            continue;
+        }
         if !same
             && !(views && matches!(key, "pr" | "sm" | "sh" | "th1" | "th2"))
             && !matches!(key, "an" | "us")
@@ -493,6 +548,9 @@ pub(crate) fn edit_property(
                 &fonts,
             )?;
         } else {
+            if !m.editable_field(key) {
+                return Err(BAD.into());
+            }
             let (_, _, t) = fields(m.kind).into_iter().find(|f| f.0 == key).ok_or(BAD)?;
             let val = match (t, v) {
                 (Text(_), Prop::Text(s)) => V::Text(s.clone()),

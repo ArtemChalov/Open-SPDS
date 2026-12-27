@@ -25,7 +25,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -193,7 +193,7 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 6);
+    assert_eq!(groups.len(), 7);
     let expected = [
         (
             "Оси",
@@ -246,6 +246,18 @@ fn release_ribbon_has_only_tested_commands() {
                 "SPDS_SECTION_TITLE",
             ],
         ),
+        (
+            "Обрывы",
+            vec![
+                "SPDS_BREAK",
+                "SPDS_BREAK_AREA",
+                "SPDS_GAP",
+                "SPDS_BREAK",
+                "SPDS_WAVE_GAP",
+                "SPDS_WAVE",
+                "SPDS_CYLINDER",
+            ],
+        ),
         ("Стили", vec![styles::COMMAND]),
     ];
     for (group, (title, ids)) in groups.iter().zip(expected) {
@@ -275,7 +287,7 @@ fn release_ribbon_has_only_tested_commands() {
 
 #[test]
 fn release_manifest_matches_binary() {
-    assert_eq!(MANIFEST.api_version.major, 104);
+    assert_eq!(MANIFEST.api_version.major, 106);
     assert_eq!(ApiVersion::CURRENT.major, MANIFEST.api_version.major);
     let manifest = include_str!("../plugin.toml");
     for expected in [

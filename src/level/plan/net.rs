@@ -389,6 +389,7 @@ impl Plan {
 
 // The same paper-space layout feeds the overlay, the preview and the insertion grip.
 struct Layout {
+    frame: [XY; 4],
     edges: Vec<[XY; 2]>,
     center: XY,
     label: String,
@@ -415,6 +416,7 @@ impl Plan {
             Border::Text => vec![],
         };
         Layout {
+            frame: [a, b, c, d],
             edges,
             center: [width * 0.5 + ink.offset, h * 0.5],
             height: h,
@@ -438,6 +440,11 @@ impl Plan {
             .iter()
             .map(|[a, b]| json!({"kind":"line","a":pt(*a),"b":pt(*b)}))
             .collect();
+        if self.mask {
+            // Поле то же, что у рамки. В аннотативной отметке все части
+            // масштабируются редактором относительно одной точки привязки.
+            parts.push(json!({"kind":"wipeout","points":l.frame.map(pt)}));
+        }
         parts.push(json!({"kind":"text","at":pt(l.center),"value":l.label,"height":l.height,
             "style":self.format.font.name,"rotation_deg":self.angle().to_degrees(),"anchor":"middle_center",
             "width_factor":self.format.font.factor}));
@@ -534,4 +541,60 @@ pub(in crate::level) fn linked_updates(
             (next != m).then_some((m, next))
         })
         .collect()
+}
+
+#[test]
+fn rotated_mask_tracks_frame_and_scale() {
+    for border in Border::ALL {
+        let m = Plan {
+            handle: Handle::new(1),
+            origin: [50., 80., 0.],
+            axis: [0., 1.],
+            offset: 0.9,
+            style: String::new(),
+            format: Format {
+                link: None,
+                height: 3.5,
+                font: Font::standard(),
+                digits: 3,
+            },
+            value: 3.6,
+            plus: true,
+            border,
+            mask: false,
+            annotative: false,
+            scale: 1.25,
+            paper: 100.,
+            raw: String::new(),
+        };
+        let visible = m.layout().edges.len() + 1;
+        for annotative in [true, false] {
+            let mut mark = m.clone();
+            mark.annotative = annotative;
+            mark.mask = true;
+            let enabled = mark.graphics(None);
+            let items = enabled["parts"].as_array().unwrap();
+            let polygon = &items[visible - 1];
+            assert_eq!(items.len(), visible + 1);
+            assert_eq!(polygon["kind"], "wipeout");
+            assert!(polygon.get("color").is_none());
+            let pts = polygon["points"].as_array().unwrap();
+            assert_eq!(pts.len(), 4);
+            assert!((pts[0][0].as_f64().unwrap() - pts[1][0].as_f64().unwrap()).abs() < 1e-10);
+            assert!((pts[1][1].as_f64().unwrap() - pts[2][1].as_f64().unwrap()).abs() < 1e-10);
+            if mark.border == Border::Frame {
+                for i in 0..4 {
+                    assert_eq!(items[i]["a"], pts[i]);
+                    assert_eq!(items[i]["b"], pts[(i + 1) % 4]);
+                }
+            }
+            assert_eq!(enabled.get("paper_anchor").is_some(), annotative);
+            mark.mask = false;
+            let disabled = mark.graphics(None);
+            let plain = disabled["parts"].as_array().unwrap();
+            assert_eq!(plain.len(), visible);
+            assert_eq!(plain.last(), items.last());
+            assert!(plain.iter().all(|p| p["kind"] != "wipeout"));
+        }
+    }
 }

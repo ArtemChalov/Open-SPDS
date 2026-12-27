@@ -26,6 +26,32 @@ pub(crate) struct Observer {
     queue: Option<mpsc::Sender<Job>>,
     publishing: Arc<Mutex<()>>,
     tabs: HashMap<u64, Arc<Ticket>>,
+    copies: CopySelection,
+}
+
+// В COPY редактор выделяет новую полилинию раньше, чем сообщает матрицу
+// копирования. До переноса марки уклона её XRecord ещё принадлежит исходной
+// геометрии. Не отдаём этот промежуточный снимок ни палитре, ни ручкам.
+#[derive(Default)]
+struct CopySelection(HashMap<u64, Option<(u64, u64)>>);
+
+impl CopySelection {
+    fn command(&mut self, tab: u64, name: Option<&str>) -> Option<(u64, u64)> {
+        if name.is_some_and(|s| s.eq_ignore_ascii_case("COPY")) {
+            self.0.entry(tab).or_default();
+            None
+        } else {
+            self.0.remove(&tab).flatten()
+        }
+    }
+
+    fn count(&mut self, tab: u64, revision: u64, count: u64) -> u64 {
+        let Some(pending) = self.0.get_mut(&tab) else {
+            return count;
+        };
+        *pending = (count > 0).then_some((revision, count));
+        0
+    }
 }
 
 struct Ticket {
@@ -86,16 +112,27 @@ impl Observer {
     ) -> bool {
         let (tab, revision, count) = match *event {
             N::DocumentOpened { tab_id } | N::DocumentTabClosed { tab_id } => {
+                self.copies.0.remove(&tab_id);
                 if let Some(ticket) = self.tabs.remove(&tab_id) {
                     ticket.cancel();
                 }
                 return false;
             }
+            N::CommandStateChanged {
+                tab_id,
+                ref command,
+            } => {
+                let Some((revision, count)) = self.copies.command(tab_id, command.as_deref())
+                else {
+                    return false;
+                };
+                (tab_id, revision, count)
+            }
             N::SelectionChangedDigest {
                 tab_id,
                 revision,
                 count,
-            } => (tab_id, revision, count),
+            } => (tab_id, revision, self.copies.count(tab_id, revision, count)),
             N::DrawingChanged { tab_id, .. } | N::SelectionPropertyEdited { tab_id, .. } => {
                 let Some(ticket) = self.tabs.get(&tab_id) else {
                     return false;
@@ -336,6 +373,22 @@ mod tests {
     }
     fn clear(q: &Req) -> bool {
         matches!(q,Req::SetPluginGripsBased{grips} if grips.is_empty())
+    }
+
+    #[test]
+    fn copy_waits_for_the_last_selection_in_its_own_tab() {
+        let mut pending = CopySelection::default();
+        assert_eq!(pending.command(1, Some("copy")), None);
+        assert_eq!(pending.count(1, 11, 1), 0);
+        assert_eq!(pending.count(2, 12, 1), 1);
+        assert_eq!(pending.count(1, 13, 2), 0);
+        assert_eq!(pending.command(1, None), Some((13, 2)));
+        assert_eq!(pending.command(1, None), None);
+        pending.command(1, Some("COPY"));
+        pending.count(1, 14, 1);
+        pending.count(1, 15, 0);
+        assert_eq!(pending.command(1, Some("MOVE")), None);
+        assert_eq!(pending.count(1, 16, 1), 1);
     }
 
     #[test]

@@ -167,13 +167,21 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
             ("b1", "Доп. размер А"),
             ("b2", "Доп. размер Б"),
         ],
+        Break => &[
+            ("oh", "Выступ"),
+            ("zl", "Поперечный размер"),
+            ("zh", "Продольный размер"),
+            ("wa", "Отношение длины к высоте волны"),
+        ],
         Hole => &[("oa", "Выступ осей")],
     };
     for &(id, label) in dims {
         v.push((
             id,
             label,
-            if matches!(id, "oh" | "ov" | "ho" | "vo" | "oa" | "ao") {
+            if id == "wa" {
+                1.01
+            } else if matches!(id, "oh" | "ov" | "ho" | "vo" | "oa" | "ao") {
                 0.
             } else {
                 0.01
@@ -221,6 +229,12 @@ impl Editor {
         } else {
             (&KINDS[..], "sign_")
         };
+        Self::group(host, kinds, prefix)
+    }
+    pub(crate) fn breaks(host: &dyn HostApi) -> Self {
+        Self::group(host, &[Break], "break_")
+    }
+    fn group(host: &dyn HostApi, kinds: &'static [Kind], prefix: &'static str) -> Self {
         let doc = host.document();
         let mut layers = vec![catalog::CURRENT.to_string()];
         layers.extend(
@@ -329,6 +343,9 @@ impl Editor {
                     | "el"
                     | "al"
                     | "ao"
+                    | "wa"
+                    | "zh"
+                    | "zl"
                     | "tn"
                     | "m1"
                     | "m2"
@@ -557,13 +574,17 @@ fn sketch(k: Kind, s: &str, fonts: &[Font]) -> Vec<S> {
         Cut => Path::new(vec![o, X * 20., P(20., 12.), P(44., 12.)], false),
         Room => Path::new(vec![o, P(50., 0.), P(50., 40.), P(0., 40.)], true),
         Range => Path::new(vec![X * (-15.), o, X * 15.], false),
-        Fragment | End => Path::new(vec![o, X * 50.], false),
+        Fragment | End | Break => Path::new(vec![o, X * 50.], false),
         Change => Path::new(vec![o, m.revision_point(o, P(12., 9.))], false),
         Slope => Path::new(vec![o, P(45., 15.)], false),
         _ => Path::new(vec![o, X], false),
     };
     m.resize();
     let setup = match k {
+        Break => m
+            .set("hh", 12)
+            .and_then(|_| m.set("hl", 50))
+            .and_then(|_| m.set("fl", 2)),
         Cut => m.set("sm", "1").and_then(|_| m.set("sh", "2")),
         Caption => m.set("v2", 1).and_then(|_| m.set("sh", "2")),
         View => m.set("sh", "2"),

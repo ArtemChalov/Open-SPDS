@@ -19,7 +19,7 @@ use std::{
 pub(crate) const COMMAND: &str = "SPDS_STYLE";
 const SAVE: &str = "SPDS_STYLE_APPLY";
 const TABS: &str = "style_page";
-const LABELS: [&str; 7] = [
+const LABELS: [&str; 8] = [
     "Стили осей",
     "Стиль отметок",
     "Массив координационных осей",
@@ -27,8 +27,9 @@ const LABELS: [&str; 7] = [
     "Выноски",
     "Обозначения",
     "Виды, разрезы",
+    "Обрывы",
 ];
-const HINTS: [&str; 7] = [
+const HINTS: [&str; 8] = [
     form::HINT,
     LEVEL_HINT,
     "rect_hint",
@@ -36,6 +37,7 @@ const HINTS: [&str; 7] = [
     "lead_hint",
     "sign_hint",
     "view_hint",
+    "break_hint",
 ];
 const LEVEL_HINT: &str = "level_hint";
 static PENDING: LazyLock<Mutex<HashMap<u64, Changes>>> = LazyLock::new(Default::default);
@@ -168,6 +170,10 @@ impl Editor {
             Ok(axes) => axes.view_page(&mut form),
             Err(e) => message("view_hint", e),
         });
+        pages.push(match &self.axes {
+            Ok(axes) => axes.break_page(&mut form),
+            Err(e) => message("break_hint", e),
+        });
         form.title = "Редактор стилей".into();
         form.width(820.)
             .submit_label("ОК")
@@ -239,8 +245,13 @@ impl InteractiveCommand for Editor {
                 Err((page, err)) => page_error(page, err),
             };
         }
-        if e.control_id.starts_with("sign_") || e.control_id.starts_with("view_") {
-            let page = if e.control_id.starts_with("view_") {
+        if e.control_id.starts_with("break_")
+            || e.control_id.starts_with("sign_")
+            || e.control_id.starts_with("view_")
+        {
+            let page = if e.control_id.starts_with("break_") {
+                7
+            } else if e.control_id.starts_with("view_") {
                 6
             } else {
                 5

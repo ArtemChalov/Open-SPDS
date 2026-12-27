@@ -47,6 +47,20 @@ fn button((id, label, icon): Item) -> ToolDef {
 }
 pub fn groups() -> Vec<RibbonGroup> {
     use Kind::*;
+    let linear = glyph!("M2 12h6m8 0h6", "M8 12l2-6 4 12 2-6");
+    let area = (
+        "SPDS_BREAK_AREA",
+        "Область обрыва",
+        glyph!(
+            "M2 8V3h6m8 0h6v5m0 8v5h-6m-8 0H2v-5",
+            "M2 8l3 4-3 4m6 5 4-3 4 3m6-5-3-4 3-4M8 3l4 3 4-3"
+        ),
+    );
+    let wave_gap = (
+        "SPDS_WAVE_GAP",
+        "Криволинейный разрыв",
+        glyph!("M2 4v16M22 4v16", "M2 7q5-6 10 0t10 0M2 17q5-6 10 0t10 0"),
+    );
     let cut = (
         "SPDS_SECTION",
         "Разрез",
@@ -268,6 +282,50 @@ pub fn groups() -> Vec<RibbonGroup> {
                     "SPDS_SECTION_TITLE",
                     "Обозначение разреза или сечения",
                     glyph!("M2 9l4-3v11m10-8 4-3v11M10 12h3", "M2 20h20"),
+                ))),
+            ],
+        },
+        RibbonGroup {
+            title: "Обрывы",
+            tools: vec![
+                RibbonItem::LargeTool(button(("SPDS_BREAK", "Обрыв", linear))),
+                RibbonItem::Dropdown {
+                    id: "SPDS_BREAK_MENU".into(),
+                    icon: area.2,
+                    items: vec![
+                        area,
+                        (
+                            "SPDS_GAP",
+                            "Линейный разрыв",
+                            glyph!(
+                                "M2 7h6m8 0h6M2 17h6m8 0h6",
+                                "M8 7l2-4 4 8 2-4M8 17l2-4 4 8 2-4"
+                            ),
+                        ),
+                        ("SPDS_BREAK", "Линейный обрыв", linear),
+                    ],
+                    default: "SPDS_BREAK_AREA",
+                },
+                RibbonItem::Dropdown {
+                    id: "SPDS_WAVE_MENU".into(),
+                    icon: wave_gap.2,
+                    items: vec![
+                        wave_gap,
+                        (
+                            "SPDS_WAVE",
+                            "Криволинейный обрыв",
+                            glyph!("M2 8v8M22 8v8", "M2 12q5-8 10 0t10 0"),
+                        ),
+                    ],
+                    default: "SPDS_WAVE_GAP",
+                },
+                RibbonItem::Tool(button((
+                    "SPDS_CYLINDER",
+                    "Цилиндрический обрыв",
+                    glyph!(
+                        "M2 6v12m20-12v12M2 18q10 6 20 0",
+                        "M2 6q5-7 10 0t10 0M12 6q5-7 10 0"
+                    ),
                 ))),
             ],
         },

@@ -5,7 +5,7 @@ version = 4
 [[package]]
 name = "acadrust"
 version = "0.6.9"
-source = "git+https://github.com/hakanaktt/acadrust.git?rev=198c1e27763f089f3d9f2884ed02c6fd0c601ff2#198c1e27763f089f3d9f2884ed02c6fd0c601ff2"
+source = "git+https://github.com/hakanaktt/acadrust.git?rev=2a1b70183421c32664fb2d75aea16452fde1fed1#2a1b70183421c32664fb2d75aea16452fde1fed1"
 dependencies = [
  "anyhow",
  "bitflags",
@@ -346,6 +346,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
+name = "i_float"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ecaff1ce29bcacd72cdf581ba6fce636ef4c4e0b2da7e7846dd0137d98141e2"
+dependencies = [
+ "libm",
+]
+
+[[package]]
+name = "i_key_sort"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14269ee362009550495e20650ff3c2bca14a8147fe251e216760381ffed90b6f"
+
+[[package]]
+name = "i_overlay"
+version = "9.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e19f30f6631721dcdfdd424da135bde0ffb0f6aca1036947eff2137527f5e926"
+dependencies = [
+ "i_float",
+ "i_key_sort",
+ "i_shape",
+ "i_tree",
+]
+
+[[package]]
+name = "i_shape"
+version = "5.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa1878f91ef7921feaf1b2346253ebc5e661878b22d5715195c1d5dcf0f20ae5"
+dependencies = [
+ "i_float",
+]
+
+[[package]]
+name = "i_tree"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
+
+[[package]]
 name = "icu_collections"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -575,7 +617,7 @@ dependencies = [
 [[package]]
 name = "ocs_plugin_api"
 version = "0.2.1"
-source = "git+https://github.com/HakanSeven12/OpenCADStudio?rev=6dd47a68331d3046129bef4ca608060fd2b15439#6dd47a68331d3046129bef4ca608060fd2b15439"
+source = "git+https://github.com/HakanSeven12/OpenCADStudio?rev=5c9d8d623f71eba4b719850122a74e7e97fa6559#5c9d8d623f71eba4b719850122a74e7e97fa6559"
 dependencies = [
  "bincode",
  "cargo-lock",
@@ -612,7 +654,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "opencaddocument"
 version = "0.1.0"
-source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=e7622d94b8cccbbcfdd543c565f88cee3fe83467#e7622d94b8cccbbcfdd543c565f88cee3fe83467"
+source = "git+https://github.com/HakanSeven12/opencaddocument.git?rev=fb0d3c27a4b06ef279c06899c468238c506a86bc#fb0d3c27a4b06ef279c06899c468238c506a86bc"
 dependencies = [
  "acadrust",
  "serde",
@@ -922,9 +964,10 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spds"
-version = "0.5.3-dev"
+version = "0.6.4-dev"
 dependencies = [
  "fontdb",
+ "i_overlay",
  "ocs_plugin_api",
  "serde",
  "serde_json",

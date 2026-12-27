@@ -5,7 +5,7 @@ use ocs_plugin_api::host::{
 use serde_json::{json, Value};
 mod views;
 type Parts = Vec<Value>;
-fn line(v: &mut Parts, a: P, b: P) {
+pub(super) fn line(v: &mut Parts, a: P, b: P) {
     if (b - a).len() > EPS {
         v.push(json!({"kind":"line","a":a.pt(0.),"b":b.pt(0.)}))
     }
@@ -15,7 +15,7 @@ fn lines(v: &mut Parts, pts: &[P]) {
         line(v, pair[0], pair[1])
     }
 }
-fn arc(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
+pub(super) fn arc(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
     if span.abs() < EPS || r < EPS {
         return;
     }
@@ -394,6 +394,14 @@ impl Sign {
         let h = self.n(self.kind.height()) * s;
         let p = self.marker().unwrap_or(a);
         match self.kind {
+            Break => {
+                for edge in self.profile().ink {
+                    match edge {
+                        breaks::Edge::Line(a, b) => line(&mut v, a, b),
+                        breaks::Edge::Arc(c, r, t, w) => arc(&mut v, c, r, t, w),
+                    }
+                }
+            }
             View | Cut | Caption => self.draw_view(&mut v),
             Node => self.bubble(
                 &mut v,
@@ -534,7 +542,9 @@ impl Sign {
         matches!(self.kind, Change | Slope) || self.kind == Room && self.val("sb") == "True"
     }
     pub(crate) fn graphics(&self, rev: Option<u64>) -> Value {
-        let mut g = json!({"owner":format!("{:X}",self.handle.value()),"mode":if self.append(){"append"}else{"replace"},"parts":self.layout()});
+        let mut parts = self.layout();
+        self.add_masks(&mut parts);
+        let mut g = json!({"owner":format!("{:X}",self.handle.value()),"mode":if self.append(){"append"}else{"replace"},"parts":parts});
         if let Some(rev) = rev {
             g["expected_rev"] = json!(rev)
         }
@@ -552,7 +562,7 @@ impl Sign {
             .is_none_or(|a| a.is_empty() || a.len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS)
             || g.to_string().len() + 80 > ocs_plugin_api::ops::MAX_OP_JSON_BYTES
         {
-            return Err("Превышен объём графики API 104.".into());
+            return Err("Превышен объём графики API 106.".into());
         }
         Ok(())
     }
@@ -568,6 +578,13 @@ impl Sign {
                             .collect(),
                     ))
                 } else {
+                    out.push(PreviewWire::line(a.pt(0.), b.pt(0.), None))
+                }
+            }
+        }
+        if self.kind == Break {
+            for edge in self.profile().guide {
+                if let breaks::Edge::Line(a, b) = edge {
                     out.push(PreviewWire::line(a.pt(0.), b.pt(0.), None))
                 }
             }
@@ -634,6 +651,9 @@ impl Sign {
             .enumerate()
             .map(|(i, p)| (100 + i as u64, *p, G::Square))
             .collect();
+        if self.kind == Break {
+            return self.break_grips();
+        }
         if self.kind.views() {
             return self.view_grips(v);
         }
@@ -667,7 +687,9 @@ impl Sign {
                     xy_plane: true,
                 },
                 drafting_base: Some(
-                    if self.kind.views() && !(self.kind == View && grip_id == 101) {
+                    if self.kind == Break
+                        || self.kind.views() && !(self.kind == View && grip_id == 101)
+                    {
                         p.pt(0.)
                     } else {
                         self.path.pts[usize::from(grip_id == 100)].pt(0.)
@@ -685,6 +707,7 @@ impl Sign {
         let a = self.path.pts[0];
         let b = self.path.pts[1];
         match (self.kind, e.grip_id) {
+            (Break, id) => m.drag_break(id, p)?,
             (Cut | View, 98 | 99) => m.move_label(e.grip_id, p)?,
             (Cut, id) if id >= 1000 => {
                 let i = (id - 1000) as usize;

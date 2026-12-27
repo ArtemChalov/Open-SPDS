@@ -54,6 +54,22 @@ fn room_units_arc_and_marker_follow_vertices() {
     ))
 }
 #[test]
+fn copy_preview_keeps_the_source_and_already_updated_labels_unchanged() {
+    let source = example(Slope);
+    let mut dst = source.clone();
+    dst.handle = Handle::new(0xAF);
+    let mut next = dst.clone();
+    next.place(P(12., 195.)).unwrap();
+    let mut copies = CopyEdits::default();
+    copies.extend(vec![(dst.clone(), next.clone())]);
+    assert_eq!(copies.preview(&dst), Some(&next));
+    assert_eq!(copies.preview(&source), None);
+    assert_eq!(copies.preview(&next), None);
+    dst.path.pts[0].0 += 1.;
+    assert_eq!(copies.preview(&dst), None);
+}
+
+#[test]
 fn slope_label_and_hole_quadrants() {
     let mut m = example(Slope);
     for (i, want) in ["1:3.00", "0.33", "33%", "333‰", "18°26'"]

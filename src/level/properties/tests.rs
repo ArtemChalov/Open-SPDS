@@ -646,14 +646,12 @@ fn plan_samples_properties_and_group_writes() {
             assert!(written.get("expected_rev").is_none());
             assert_eq!(written["parts"], graphics["parts"]);
             let parts = graphics["parts"].as_array().unwrap();
-            assert_eq!(
-                parts.len(),
-                match m.border {
-                    Border::Frame => 5,
-                    Border::Underline => 2,
-                    Border::Text => 1,
-                }
-            );
+            let visible = match m.border {
+                Border::Frame => 5,
+                Border::Underline => 2,
+                Border::Text => 1,
+            };
+            assert_eq!(parts.len(), visible + usize::from(m.mask));
             assert_eq!(parts.last().unwrap()["value"], label);
             assert_eq!(parts.last().unwrap()["height"], 3.5);
             assert_eq!(graphics["owner"], format!("{:X}", m.handle.value()));

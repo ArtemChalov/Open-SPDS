@@ -42,6 +42,25 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
     } else {
         Sign::fresh(doc, k, cat.current())?
     };
+    if k == Break && old.is_none() {
+        m.set("ir", source::flag(cmd == "SPDS_BREAK_AREA"))?;
+        m.set(
+            "fl",
+            if matches!(cmd, "SPDS_GAP" | "SPDS_WAVE_GAP") {
+                2
+            } else {
+                0
+            },
+        )?;
+        m.set(
+            "ft",
+            match cmd {
+                "SPDS_CYLINDER" => 2,
+                "SPDS_WAVE" | "SPDS_WAVE_GAP" => 1,
+                _ => 0,
+            },
+        )?;
+    }
     if cmd == "SPDS_SECTION_TITLE" {
         m.set("v2", 1)?;
     }
@@ -98,17 +117,26 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
         result
     } else if matches!(
         cmd,
-        "SPDS_SIGN_EDIT" | "SPDS_VIEW_EDIT" | "SPDS_SECTION_EDIT"
+        "SPDS_SIGN_EDIT" | "SPDS_BREAK_EDIT" | "SPDS_VIEW_EDIT" | "SPDS_SECTION_EDIT"
     ) {
         if let [h] = host.selection().as_slice() {
-            let compatible =
-                cmd == "SPDS_SIGN_EDIT" || load(host, *h).is_some_and(|s| s.kind.views());
+            let compatible = cmd == "SPDS_SIGN_EDIT"
+                || load(host, *h).is_some_and(|s| {
+                    if cmd == "SPDS_BREAK_EDIT" {
+                        s.kind == Break
+                    } else {
+                        s.kind.views()
+                    }
+                });
             if compatible && edit(host, *h) {
                 return true;
             }
         }
         Err("Выберите одно обозначение на разблокированном слое.".into())
     } else if let Some(k) = match cmd {
+        "SPDS_BREAK_AREA" | "SPDS_GAP" | "SPDS_WAVE_GAP" | "SPDS_WAVE" | "SPDS_CYLINDER" => {
+            Some(Break)
+        }
         "SPDS_SLICE" => Some(Cut),
         "SPDS_SECTION_TITLE" => Some(Caption),
         "SPDS_ROOM_POINT" => Some(Room),
@@ -150,6 +178,7 @@ impl Draw {
         let mut m = self.m.clone();
         let pts = &self.points;
         let path = match m.kind {
+            Break => m.break_path(pts, p)?,
             Caption => Path::new(vec![p, p + X * 2.], false),
             View if pts.len() == 1 => {
                 let v = p - pts[0];
@@ -230,7 +259,10 @@ impl Draw {
     fn point(&mut self, p: P) -> Result<Step, String> {
         let k = self.m.kind;
         let n = self.points.len();
-        if k == View && n == 0 || k == Cut && !self.closed && (!self.simple_cut || n == 0) {
+        if k == Break && (n == 0 || n == 1 && self.m.val("ir") == "False")
+            || k == View && n == 0
+            || k == Cut && !self.closed && (!self.simple_cut || n == 0)
+        {
             if self.points.last().is_some_and(|q| (p - *q).len() < EPS) {
                 return Err("Укажите другую точку.".into());
             }
@@ -327,6 +359,16 @@ impl InteractiveCommand for Draw {
             if let Ok(i) = index(&e.current_values, "source_style") {
                 if let Some(s) = self.cat.styles.get(i) {
                     if let Ok(mut v) = self.m.restyle(s, &self.fonts) {
+                        if self.m.kind == Break {
+                            // Геометрия и видимость принадлежат объекту. При смене
+                            // стиля берём их из текущего диалога, в том числе до ОК.
+                            v.retain(|key, _| matches!(key.as_str(), "an" | "us"));
+                            for (key, value) in &e.current_values {
+                                if !matches!(key.as_str(), "break_view" | "spds_hint") {
+                                    v.entry(key.clone()).or_insert_with(|| value.clone());
+                                }
+                            }
+                        }
                         v.insert(
                             "source_style".into(),
                             e.current_values["source_style"].clone(),
@@ -339,7 +381,9 @@ impl InteractiveCommand for Draw {
                 }
             }
         }
-        if matches!(e.action.as_str(), "change" | "toggle") && matches!(self.m.kind, Room | Hole) {
+        if matches!(e.action.as_str(), "change" | "toggle")
+            && matches!(self.m.kind, Room | Hole | Break)
+        {
             if let Ok(m) = self.m.parse(&e.current_values, &self.cat, &self.fonts) {
                 return Reply::UpdateValues(m.feedback());
             }
@@ -362,6 +406,13 @@ impl InteractiveCommand for Draw {
     fn prompt(&self) -> String {
         let n = self.points.len();
         let s = match self.m.kind {
+            Break if self.old.is_some() => "Измените параметры обрыва",
+            Break if n == 0 && self.m.area_break() => "Укажите первый угол области",
+            Break if n == 0 => "Укажите первую точку линии обрыва",
+            Break if n == 1 && self.m.val("ir") == "True" => "Укажите противоположный угол области",
+            Break if n == 1 => "Укажите вторую точку линии обрыва",
+            Break if self.m.val("ft") == "2" => "Укажите видимую сторону цилиндра и ширину маски",
+            Break => "Укажите сторону и ширину маски",
             Caption | Node => "Укажите положение обозначения",
             View if n == 0 => "Укажите точку вставки",
             View => "Укажите направление вида",

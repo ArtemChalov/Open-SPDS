@@ -15,6 +15,7 @@ use ocs_plugin_api::{
     },
 };
 use std::f64::consts::{PI, TAU};
+pub(crate) mod breaks;
 mod command;
 mod draw;
 mod fields;
@@ -44,6 +45,7 @@ pub(crate) enum Kind {
     Cut,
     View,
     Caption,
+    Break,
 }
 use Kind::*;
 const KINDS: [Kind; 9] = [
@@ -51,7 +53,7 @@ const KINDS: [Kind; 9] = [
 ];
 const VIEWS: [Kind; 3] = [Cut, View, Caption];
 fn all_kinds() -> impl Iterator<Item = Kind> {
-    KINDS.into_iter().chain(VIEWS)
+    KINDS.into_iter().chain(VIEWS).chain([Break])
 }
 pub(crate) fn by_slot(slot: usize) -> Option<Kind> {
     all_kinds().find(|k| k.slot() == slot)
@@ -61,11 +63,11 @@ impl Kind {
         VIEWS.contains(&self)
     }
     fn slot(self) -> usize {
-        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18][self as usize]
+        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18, 27][self as usize]
     }
     pub(crate) fn code(self) -> &'static str {
         [
-            "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17",
+            "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17", "27",
         ][self as usize]
     }
     fn key(self) -> &'static str {
@@ -91,6 +93,7 @@ impl Kind {
             "spds.net.section",
             "spds.net.view",
             "spds.net.viewlable", // В каталоге и у владельца написание различается.
+            "spds.net.break",
         ][self as usize]
     }
     fn title(self) -> &'static str {
@@ -107,6 +110,7 @@ impl Kind {
             "Сечение/Разрез",
             "Вид",
             "Обозначение вида",
+            "Обрывы",
         ][self as usize]
     }
     fn cmd(self) -> &'static str {
@@ -123,10 +127,12 @@ impl Kind {
             "SPDS_SECTION",
             "SPDS_VIEW",
             "SPDS_VIEW_TITLE",
+            "SPDS_BREAK",
         ][self as usize]
     }
     fn base(self) -> &'static str {
         match self {
+ Break=>"tp27|id27|nmОбрывы|ln*Текущий*|lc1|cm192|ci256|wa10|oh3|zl5|zh10|an1|us1",
  Cut=>"tp15|id16|nmСечение/Разрез|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|oh0.9|ov1.5|m110|m28|al10|ao2|tn0.5|ta1|sh2.5|as5|an1|us1|",
  View=>"tp16|id17|nmВид|th3.5|sh2.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|ov0.9|oh1.5|al10|as5|an1|us1|",
  Caption=>"tp17|id18|nmОбозначение вида|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|sh2.5|an1|us1|",
@@ -207,6 +213,7 @@ impl Sign {
     }
     fn from_style(k: Kind, style: &str, fonts: &[Font], paper: f64) -> Result<Self, String> {
         let raw=match k{
+ Break=>"xd27|si27|ft0|fl0|ln5|ht10|hh0|of3|wr10|irFalse|dh10|dv10|sd0|ha1.5707963267949|hl0|anTrue|us1",
  Cut=>"xd15|si16|pr|sm|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|dr5|x10.9|y11.5|x20.9|y21.5|ssTrue|anTrue|us1",
  View=>"xd16|si17|pr|smA|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|x11.5|y10.9|anTrue|us1",
  Caption=>"xd17|si18|pr|smА|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|v20|anTrue|us1",
@@ -293,6 +300,11 @@ impl Sign {
             Marker => {
                 self.set("sz", number(style, "ms")?)?;
                 self.set("sh", number(style, "sp")?)?
+            }
+            Break => {
+                for (key, attr) in breaks::DIMENSIONS {
+                    self.set(key, number(style, attr)?)?;
+                }
             }
             Hole => self.set("th", number(style, "td")?)?,
             _ => (),
@@ -382,6 +394,7 @@ impl Sign {
                         || self.marker().is_err()
                         || self.n("ms") <= 0.
                 }
+                Break => pts.len() != 2 || !self.valid_break(),
                 Range => pts.len() != 3,
                 End | Cut => self.path.closed,
                 _ => pts.len() != 2,
@@ -515,6 +528,9 @@ fn creation_records(doc: &CadDocument, cat: &Catalog, available: usize) -> Vec<D
     }
     if records.len() < available {
         records.extend(cat.missing_defaults());
+    }
+    if cat.slot == Break.slot() {
+        return records;
     }
     // Для предельной серии позиций приоритет имеет используемый стиль.
     for k in if VIEWS.iter().any(|k| k.slot() == cat.slot) {
@@ -794,6 +810,55 @@ impl Anchors {
         Ok(edits)
     }
 }
+// До завершения COPY используем рассчитанную подпись только при
+// отрисовке. Её положение в DWG фиксируем вместе со всеми размещениями.
+#[derive(Clone, Default)]
+pub(crate) struct CopyEdits(std::sync::Arc<std::collections::BTreeMap<Handle, (Sign, Sign)>>);
+impl CopyEdits {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn extend(&mut self, changes: Vec<(Sign, Sign)>) {
+        if !changes.is_empty() {
+            std::sync::Arc::make_mut(&mut self.0).extend(
+                changes
+                    .into_iter()
+                    .map(|(old, new)| (old.handle, (old, new))),
+            );
+        }
+    }
+
+    pub(crate) fn preview<'a>(&'a self, current: &Sign) -> Option<&'a Sign> {
+        self.0
+            .get(&current.handle)
+            .filter(|(old, _)| old == current)
+            .map(|(_, new)| new)
+    }
+
+    pub(crate) fn commit(
+        self,
+        host: &mut dyn HostApi,
+        tab: u64,
+        version: u64,
+    ) -> Result<(), String> {
+        // Внутренний Undo в COPY мог убрать одно из размещений.
+        let edits = std::sync::Arc::unwrap_or_clone(self.0)
+            .into_iter()
+            .filter_map(|(h, pair)| (load(host, h).as_ref() == Some(&pair.0)).then_some(pair))
+            .collect::<Vec<_>>();
+        if edits.is_empty() {
+            return Ok(());
+        }
+        host.begin_undo_group_joining("Обозначения", tab, version);
+        let result = edits
+            .chunks(ocs_plugin_api::ops::MAX_OP_ITEMS)
+            .try_for_each(|chunk| update(host, chunk));
+        host.end_undo_group();
+        result
+    }
+}
+
 pub(crate) fn apply_anchors(host: &mut dyn HostApi, edits: &[(Sign, Sign)]) -> Result<(), String> {
     update(host, edits)
 }

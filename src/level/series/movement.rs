@@ -12,6 +12,41 @@ pub(super) struct Tracker {
     baseline: HashMap<u64, Baseline>,
     before: HashMap<u64, (String, Option<Arc<Snapshot>>)>,
     last: HashMap<u64, LastMove>,
+    copies: HashMap<u64, CopyRun>,
+}
+
+// В одной команде COPY может быть несколько размещений. API 104
+// объединяет запись с отменой редактора только для последней версии.
+#[derive(Default)]
+struct CopyRun {
+    version: u64,
+    before: Option<Arc<Snapshot>>,
+    edits: crate::sign::CopyEdits,
+}
+
+impl CopyRun {
+    fn placed(
+        &mut self,
+        host: &mut dyn HostApi,
+        previous: u64,
+        version: u64,
+        added: &[Handle],
+    ) -> Result<(), String> {
+        if added.is_empty() {
+            return Ok(());
+        }
+        let matrices = crate::sign::native::changes(host, (previous, version), true);
+        let before = self
+            .before
+            .get_or_insert_with(|| Arc::new(Snapshot::read(host.document())));
+        let edits = before.signs.transformed(host, added, true, &matrices)?;
+        self.edits.extend(edits);
+        Ok(())
+    }
+
+    fn finish(self, host: &mut dyn HostApi, tab_id: u64) -> Result<(), String> {
+        self.edits.commit(host, tab_id, self.version)
+    }
 }
 
 struct LastMove {
@@ -82,7 +117,6 @@ impl Snapshot {
         (version, matrices): (u64, &crate::sign::native::Changes),
         modified: Option<&[Handle]>,
         command: &str,
-        added: &[Handle],
     ) -> Result<Option<crate::sign::AnchorHistory>, String> {
         let mut moved = Vec::new();
         let mut blocks = Vec::new();
@@ -118,9 +152,7 @@ impl Snapshot {
             vec![]
         } else {
             let all;
-            let ids = if command == "COPY" {
-                added
-            } else if let Some(changed) = modified {
+            let ids = if let Some(changed) = modified {
                 changed
             } else {
                 all = host
@@ -130,8 +162,7 @@ impl Snapshot {
                     .collect::<Vec<_>>();
                 &all
             };
-            self.signs
-                .transformed(host, ids, command == "COPY", matrices)?
+            self.signs.transformed(host, ids, false, matrices)?
         };
         let changes = recompute(&self.native, moved);
         // Старые INSERT хранят только Y нуля. Без X базы нельзя надёжно
@@ -157,12 +188,8 @@ impl Snapshot {
         if changes.is_empty() && updates.is_empty() && signs.is_empty() {
             return Ok(Default::default());
         }
-        let history = if command == "COPY" {
-            None
-        } else {
-            modified
-                .and_then(|ids| crate::sign::AnchorHistory::capture(host, &self.signs, ids, &signs))
-        };
+        let history = modified
+            .and_then(|ids| crate::sign::AnchorHistory::capture(host, &self.signs, ids, &signs));
         host.begin_undo_group_joining(
             if signs.is_empty() {
                 TITLE
@@ -187,6 +214,20 @@ impl Snapshot {
 }
 
 impl Tracker {
+    pub(super) fn preview(&self, tab: u64) -> Option<crate::sign::CopyEdits> {
+        self.copies
+            .get(&tab)
+            .filter(|run| !run.edits.is_empty())
+            .map(|run| run.edits.clone())
+    }
+
+    pub(super) fn pending_copy(&self, tab: u64) -> Option<u64> {
+        self.copies
+            .get(&tab)
+            .filter(|run| !run.edits.is_empty())
+            .map(|run| run.version)
+    }
+
     // При быстром MOVE уведомление о начале иногда приходит, когда вершины
     // уже перемещены. Сохраняем отметки из последнего подтверждённого
     // снимка графики. Каждое изменение заменяет ячейку, так что старый
@@ -203,6 +244,17 @@ impl Tracker {
         event: &N,
         selected: Option<&Baseline>,
     ) {
+        if let N::CommandStateChanged { tab_id, .. } = event {
+            if let Some(run) = self
+                .copies
+                .remove(tab_id)
+                .filter(|_| host.tab_id() == *tab_id)
+            {
+                if let Err(e) = run.finish(host, *tab_id) {
+                    host.push_error(&format!("Не удалось обновить подписи копий. {e}"));
+                }
+            }
+        }
         match event {
             N::CommandStateChanged {
                 tab_id,
@@ -234,10 +286,20 @@ impl Tracker {
                             return;
                         }
                     }
-                    self.before.insert(*tab_id, (cmd, marks));
+                    if cmd == "COPY" {
+                        self.copies.insert(
+                            *tab_id,
+                            CopyRun {
+                                before: marks,
+                                ..Default::default()
+                            },
+                        );
+                    } else {
+                        self.before.insert(*tab_id, (cmd, marks));
+                    }
                 }
             }
-            // О завершении команды OCS сообщает до списка изменений.
+
             N::DocumentChangedDelta {
                 tab_id,
                 version,
@@ -254,6 +316,20 @@ impl Tracker {
                 // Обновление графики (в частности, после Undo) тоже присылает
                 // пустую дельту с full_refresh_required. У неё другая версия,
                 // объединять с ней результат следующей команды нельзя.
+                if let Some(run) = self.copies.get_mut(tab_id) {
+                    // U внутри COPY откатывает только последнее размещение.
+                    // Для присоединения подписи к оставшимся копиям нужна
+                    // граница после U, даже при полном обновлении чертежа.
+                    run.version = *version;
+                    if host.tab_id() == *tab_id {
+                        if let Err(e) = run.placed(host, previous, *version, added) {
+                            host.push_error(&format!(
+                                "Не удалось вычислить положение подписи. {e}"
+                            ));
+                        }
+                    }
+                    return;
+                }
                 if modified.is_empty() && added.is_empty() && deleted.is_empty() {
                     return;
                 }
@@ -269,22 +345,16 @@ impl Tracker {
                     }
                     return;
                 };
-                if host.tab_id() != *tab_id
-                    || (!added.is_empty() && cmd != "COPY")
-                    || !deleted.is_empty()
-                {
+                if host.tab_id() != *tab_id || !added.is_empty() || !deleted.is_empty() {
                     return;
                 }
-                let matrices =
-                    crate::sign::native::changes(host, (previous, *version), cmd == "COPY");
+                let matrices = crate::sign::native::changes(host, (previous, *version), false);
                 // После отмены или повтора снимок выделения может уже
                 // содержать новые вершины, но ещё прежние значения vl.
                 // Журнал редактора однозначно задаёт предыдущую геометрию.
-                let mut before = if !matrices.is_empty() && (cmd != "COPY" || before.is_none()) {
+                let mut before = if !matrices.is_empty() {
                     let mut snapshot = Snapshot::read(host.document());
-                    if cmd != "COPY" {
-                        snapshot.restore(&matrices);
-                    }
+                    snapshot.restore(&matrices);
                     Arc::new(snapshot)
                 } else if let Some(snapshot) = before {
                     snapshot
@@ -305,7 +375,6 @@ impl Tracker {
                     (*version, &matrices),
                     (!*full_refresh_required).then_some(modified.as_slice()),
                     &cmd,
-                    added,
                 );
                 match result {
                     Ok(Some(history)) => {
@@ -325,6 +394,7 @@ impl Tracker {
             }
             N::DocumentTabClosed { tab_id } | N::DocumentOpened { tab_id } => {
                 self.last.remove(tab_id);
+                self.copies.remove(tab_id);
                 self.baseline.remove(tab_id);
                 self.seen.remove(tab_id);
                 self.before.remove(tab_id);

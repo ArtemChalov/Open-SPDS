@@ -4,9 +4,9 @@
 
 Open SPDS помогает оформлять строительные чертежи в [Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio). Плагин создаёт прямые и дуговые оси, прямоугольные и полярные массивы осей, семь видов выносок, отметки уровня на плане и разрезе, девять видов обозначений, виды, разрезы, обрывы, соединения, граничные формы, рамки листов, штампы и таблицы. Оформление можно менять у отдельных объектов или у всей группы через палитру свойств и редактор стилей.
 
-[Скачать опубликованную 0.5.3-dev для API 104 и редактора 6dd47a6 (ZIP)](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.5.3-dev/Open-SPDS-0.5.3-dev-API104-6dd47a6-Windows-x64.zip) · [SHA-256](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.5.3-dev/Open-SPDS-0.5.3-dev-API104-6dd47a6-Windows-x64.zip.sha256) · [Описание выпуска](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.5.3-dev)
+[Скачать Open SPDS 0.8.0 RC1 для API 107 · Windows x64 (ZIP)](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.8.0-rc.1/Open-SPDS-0.8.0-rc.1-API107-33c05e5-Windows-x64.zip) · [SHA-256](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.8.0-rc.1/Open-SPDS-0.8.0-rc.1-API107-33c05e5-Windows-x64.zip.sha256) · [Описание RC1](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.8.0-rc.1) · [Установка](#установка)
 
-[Предыдущая версия 0.2.24-beta для API 100](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.2.24-beta/Open-SPDS-0.2.24-beta-API100-Windows-x64.zip) · [Изменения с 0.2.22-beta](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.24-beta) · [Версия 0.2.20 для API 93](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.20) · [Сообщить об ошибке](https://github.com/ArtemChalov/Open-SPDS/issues)
+[0.5.3-dev для API 104](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.5.3-dev) · [0.2.24-beta для API 100](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.24-beta) · [0.2.20 для API 93](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.20) · [Сообщить об ошибке](https://github.com/ArtemChalov/Open-SPDS/issues)
 
 ## Соединения и API 107 в RC1
 
@@ -47,8 +47,6 @@ Open SPDS помогает оформлять строительные черт�
 После завершения MOVE или COPY нажмите **Ctrl+S**. [Редактор ожидает завершения записи плагина](https://github.com/HakanSeven12/OpenCADStudio/issues/6026#issuecomment-8124915161) до пяти секунд. Если появилось предупреждение о занятом плагине, дождитесь обновления и сохраните файл повторно. Автосохранение работает без ожидания. [Инструкция для автоматизации](tests/README.md#копирование-после-отмены).
 
 ## Обрывы в 0.6.2-dev
-
-Новая панель доступна при сборке из исходников. Опубликованный архив 0.5.3-dev пока содержит предыдущий набор команд.
 
 Для **Области обрыва** укажите противоположные углы. Для остальных команд укажите начало и конец линии, затем третьей точкой задайте ширину и сторону. **Обрыв** и **Линейный обрыв** запускают одну команду. У разрыва по умолчанию видны обе линии, у обрыва одна.
 
@@ -106,9 +104,9 @@ Open SPDS помогает оформлять строительные черт�
 
 ## Установка
 
-1. Для сборки 0.8.0-rc.1 используйте Open CAD Studio с **Plugin API 107**. Проект привязан к [ревизии 33c05e5](https://github.com/HakanSeven12/OpenCADStudio/commit/33c05e52559605b5f6481fcbd7930f6d60ec2b51). Для редактора 6dd47a6 с API 104 остаётся опубликованный архив 0.5.3-dev. Редактор в архив не входит.
+1. Для Open SPDS 0.8.0 RC1 используйте Open CAD Studio с **Plugin API 107**. Проект привязан к [ревизии 33c05e5](https://github.com/HakanSeven12/OpenCADStudio/commit/33c05e52559605b5f6481fcbd7930f6d60ec2b51). Для редактора 6dd47a6 с API 104 остаётся опубликованный архив 0.5.3-dev. Редактор в архив не входит.
 2. Закройте этот экземпляр редактора. Если уже установлена папка `local.spds`, сохраните её копию вне каталога плагинов.
-3. Для API 107 запустите `.\build.ps1` из корня проекта и скопируйте папку `dist\local.spds` в каталог плагинов. Для API 104 возьмите папку `local.spds` из архива 0.5.3-dev. Стандартный каталог плагинов — `%APPDATA%\OpenCADStudio\plugins\`. При использовании собственного профиля откройте каталог, заданный в `OCS_PLUGINS_DIR`. Оставьте одну версию плагина. Файлы `plugin.toml` и `spds.dll` должны лежать рядом внутри `local.spds`.
+3. Распакуйте [архив RC1](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.8.0-rc.1/Open-SPDS-0.8.0-rc.1-API107-33c05e5-Windows-x64.zip) и скопируйте папку `local.spds` целиком в каталог плагинов. Если собираете плагин из исходников, возьмите эту папку из `dist`. Стандартный каталог плагинов — `%APPDATA%\OpenCADStudio\plugins\`. При использовании собственного профиля откройте каталог, заданный в `OCS_PLUGINS_DIR`. Оставьте одну версию плагина. Файлы `plugin.toml` и `spds.dll` должны лежать рядом внутри `local.spds`.
 4. Запустите редактор, разрешите загрузку плагина и запись в чертёж, если появится запрос. Откройте вкладку **Open SPDS**. Первую проверку выполните на копии DWG.
 
 ## Что на ленте

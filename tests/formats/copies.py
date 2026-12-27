@@ -90,8 +90,10 @@ def scenario(fresh,act,start,field,submit,point,save,model,plot,edit,grips,verif
     assert "существует" in str(field("submit")["values"]["spds_hint"])
     submit(f"file={target}")
     assert normal.read_bytes()==before and target.exists()
+    fresh(save("QA-Current.dwg",settle=True))
+    result=snapshot("QA-Current",3)
     fresh(target)
-    result=snapshot("QA-Exact",3)
+    assert snapshot("QA-Exact",3)==result
     assert result[0]==src and result[700]==again[700] and result[1400][2]=="COPY-2"
     print("Копия текущих изменений, защита от перезаписи OK",flush=True)
     if path:=os.getenv("SPDS_COPIES_RETURNED"):

@@ -192,9 +192,11 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
     start("FORMAT_SAVE")
     submit(f"file={target}")
     assert target.is_file()
-    reopen("QA-Stamps")
-    assert len(handles("Block Reference")) == 20
+    regular = save("QA-Stamps.dwg", settle=True)
     fresh(target)
+    assert len(handles("Block Reference")) == 20
+    fresh(regular)
+    save("QA-Stamps.dxf", settle=True)
     assert len(handles("Block Reference")) == 20
     print("20 надписей OK", flush=True)
     if path := os.environ.get("SPDS_STAMPS_RETURNED"):

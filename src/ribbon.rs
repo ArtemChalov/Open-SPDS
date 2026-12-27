@@ -35,7 +35,7 @@ commands! {
     Level,level::CREATE,"Отметка уровня",file!("level");
     Align,"SPDS_LEVEL_BASE","Выровнять по базовой",glyph!("M2 7h9l-3 3-3-3M8 15h13l-3 3-3-3","M8 2v3m0 7v1m0 5v4M17 11h-6l3-3");
     Recalc,"SPDS_LEVEL_ALIGN","Выровнять отметки",glyph!("M2 7h9L8 10 5 7M2 17h9l-3 3-3-3","M17 4v16m-3-13 3-3 3 3m-6 10 3 3 3-3");
-    Plan,"SPDS_LEVEL_PLAN","Отметка уровня на плане",glyph!("M2 6h20v12H2z","M5 12h5m-2.5-2.5v5M14 10h4v4h-4z");
+    Plan,level::plan::PREFIX,"Отметка уровня на плане",glyph!("M3 3h18v18H3z","M17.5 12a5.5 5.5 0 1 1-11 0 5.5 5.5 0 1 1 11 0");
 }
 pub(crate) mod formats {
     use super::*;
@@ -146,14 +146,14 @@ pub fn groups() -> Vec<RibbonGroup> {
         RibbonGroup {
             title: "Отметки уровня",
             tools: vec![
-                RibbonItem::LargeTool(button((level::CREATE, "Отметка\nуровня", Level.item().2))),
-                RibbonItem::LargeTool(button((
-                    level::plan::PREFIX,
-                    "Отметка\nна плане",
-                    Plan.item().2,
-                ))),
-                RibbonItem::LabeledTool(button(Align.item())),
-                RibbonItem::LabeledTool(button(Recalc.item())),
+                RibbonItem::LargeDropdown {
+                    id: "SPDS_LEVEL_MENU".into(),
+                    label: "Отметка\nуровня",
+                    icon: Level.item().2,
+                    items: vec![Level.item(), Align.item(), Recalc.item()],
+                    default: level::CREATE,
+                },
+                RibbonItem::Tool(button(Plan.item())),
             ],
         },
         RibbonGroup {
@@ -363,14 +363,6 @@ pub fn groups() -> Vec<RibbonGroup> {
                     "SPDS_FRAME",
                     "Формат",
                     glyph!("M5 2h10l4 4v16H5zM15 2v5h4", "M8 9v10h9v-4h-7v4m3-4v4"),
-                ))),
-                RibbonItem::LargeTool(button((
-                    "SPDS_FORMAT_SAVE",
-                    "Копия для\nСПДС.NET",
-                    glyph!(
-                        "M3 2h13l4 4v8M3 2v17h8M7 2v6h8V2M7 19v-7h6",
-                        "M13 18h9m-4-4 4 4-4 4"
-                    ),
                 ))),
             ],
         },

@@ -55,7 +55,6 @@ def verify_album(path, active="A3x1-420x297"):
 
 
 def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, grips, verify, clear):
-    source = out/"QA-Album.dwg"
     fresh(os.environ["SPDS_FORMATS_BASE"])
     for name, index, mt, w, h, fv in variants():
         if name != "Layout1":
@@ -66,9 +65,7 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
         wait_graphics(act)
     act("layout_activate", name="A3x1-420x297")
     wait_graphics(act)
-    start("FORMAT_SAVE")
-    submit(f"file={source}")
-    assert source.is_file()
+    source = save("QA-Album.dwg", settle=True)
     fresh(source)
     media = verify_album(save("QA-Album.dxf", settle=True))
     print("48 вкладок, бумага, рамки и пределы OK", flush=True)

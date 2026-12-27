@@ -114,7 +114,8 @@ def records(path):
             assert key not in data
             data[key] = (rounded(prop.align_point or prop.insert), prop.height, prop.rotation,
                          prop.halign, prop.valign, prop.flags, prop.text, txt, prop.style)
-            if txt or prop.align_point is None:
+            if (txt or prop.align_point is None or a.has_embedded_mtext_entity
+                    or (prop.halign, prop.valign) != (1, 2)):
                 data[key] += (rounded(prop.insert),)
             else:
                 blanks[key] = rounded(prop.insert)
@@ -142,11 +143,17 @@ def compare_records(out, names):
             assert expected[key] == found[key], (name, key, expected[key], found[key])
         changed = [key for key, pt in starts.items() if actual[key] != pt]
         print(name, "Записи, ссылки и выравнивание совпадают. Различия начала пустых полей", changed)
-        if name in ("QA-Matched-SPDS","QA-Live") or (name == "QA-Returned" and os.getenv("SPDS_STRICT_RETURN")):
-            assert not changed, changed
+        strict = (name in ("QA-Matched-SPDS", "QA-Live")
+                  or (name == "QA-Returned" and os.getenv("SPDS_STRICT_RETURN") == "1")
+                  or (name == "QA-Matched" and os.getenv("SPDS_STRICT_SAVE") == "1"))
+        if strict:
+            assert not changed, (name, changed)
         for key in changed:
-            assert sum((a - b)**2 for a, b in zip(actual[key], starts[key])) <= 1.250001**2, key
-
+            # OpenCADStudio #6047. Допустим только сброс начала к точке выравнивания.
+            align, height = expected[key][:2]
+            assert actual[key] == align, (name, key, actual[key], align)
+            delta = sum((a - b)**2 for a, b in zip(align, starts[key]))**0.5
+            assert abs(delta - height/2) < 1e-6, (name, key, delta)
 
 
 def compare(out):

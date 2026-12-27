@@ -477,6 +477,7 @@ impl Editor {
             });
         }
         for (i, e) in next.iter_mut().enumerate() {
+            let standard_stamp = stamp_id(e).is_ok();
             match e {
                 E::Insert(b) => {
                     for (j, a) in b.attributes.iter_mut().enumerate() {
@@ -485,7 +486,10 @@ impl Editor {
                         }
                         let s = text(&v, &attr(i, j))?;
                         if s != a.value {
-                            a.set_value(s)
+                            a.set_value(s);
+                            if standard_stamp {
+                                blocks::set_empty_start(a);
+                            }
                         }
                     }
                 }

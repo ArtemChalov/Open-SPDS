@@ -65,8 +65,10 @@ def check(proc, tmp):
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
     assert list(map(entries, spds["Выноски"])) == [[name] for name in leaders]
-    assert list(map(entries, spds["Отметки уровня"])) == [
-        ["SPDS_LEVEL"], ["SPDS_LEVEL_PLAN"], ["SPDS_LEVEL_BASE"], ["SPDS_LEVEL_ALIGN"]
+    levels = spds["Отметки уровня"]
+    assert [b["target"] for b in levels] == ["SPDS_LEVEL_MENU", "SPDS_LEVEL_PLAN"]
+    assert list(map(entries, levels)) == [
+        ["SPDS_LEVEL", "SPDS_LEVEL_BASE", "SPDS_LEVEL_ALIGN"], ["SPDS_LEVEL_PLAN"]
     ]
     assert list(map(entries, spds["Обозначения"])) == [
         ["SPDS_NODE"], ["SPDS_SLOPE"], ["SPDS_END_MARK"], ["SPDS_FRAGMENT"],
@@ -80,7 +82,7 @@ def check(proc, tmp):
         ["SPDS_WAVE_GAP", "SPDS_WAVE"], ["SPDS_CYLINDER"]]
     assert list(map(entries, spds["Форматы"])) == [
         ["SPDS_STAMP","SPDS_STAMP_NEW","SPDS_SCHEDULE"], ["SPDS_TABLE_COLLECT"],
-        ["SPDS_NOTE","SPDS_LIBRARY"], ["SPDS_TABLE"], ["SPDS_FRAME"], ["SPDS_FORMAT_SAVE"]]
+        ["SPDS_NOTE","SPDS_LIBRARY"], ["SPDS_TABLE"], ["SPDS_FRAME"]]
     assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
 
     # В keytips виден первый уровень выдвижной панели. Вложенные варианты
@@ -150,14 +152,17 @@ def check(proc, tmp):
     for x, y in [(0, 0), (30, 0), (30, 10), (100, 1500), (20, 1500), (20, 1510)]:
         point(x, y)
     command("input", kind="enter")
-    for item in spds["Отметки уровня"]:
-        target = item["target"]
-        state = press(target)
-        assert state.get("command") or state.get("plugin_dialog"), (target, str(state)[:300])
-        if state.get("plugin_dialog"):
-            action("plugin_dialog", "cancel")
-        else:
-            command("cancel")
+    action("keytips", "show")
+    press("SPDS_LEVEL_MENU")
+    assert tips()["open"] == "SPDS_LEVEL_MENU"
+    press("SPDS_LEVEL_MENU")
+    action("keytips", "hide")
+    state = press("SPDS_LEVEL_PLAN")
+    assert state.get("command") or state.get("plugin_dialog"), str(state)[:300]
+    if state.get("plugin_dialog"):
+        action("plugin_dialog", "cancel")
+    else:
+        command("cancel")
     action("keytips", "show")
     press("SPDS_VIEW_MENU")
     assert tips()["open"] == "SPDS_VIEW_MENU"
@@ -296,8 +301,8 @@ def all_commands(proc, tmp):
                 count += 1
                 seen.add(target)
                 print("RIBBON", panel, button["target"], target, "OK", flush=True)
-    assert len(seen) == 129 and count == 131
-    print("131 ribbon entries, 129 distinct commands OK")
+    assert len(seen) == 128 and count == 130
+    print("130 ribbon entries, 128 distinct commands OK")
 
 
 if __name__ == "__main__":

@@ -20,6 +20,107 @@ pub(crate) fn layouts(
         .flat_map(|b| doc.entities_in_block(&b.name))
 }
 
+// AutoCAD обновляет *Paper_Space и заголовок DWG, но может оставить старый
+// CTAB редактора (OpenCADStudio #6048). В --serve сеанс начинается в Model.
+fn restored_tab<'a>(visible: &str, stored: &str, model: bool, paper: &'a str) -> Option<&'a str> {
+    let saved = if model { "Model" } else { paper };
+    if stored.is_empty()
+        || stored.eq_ignore_ascii_case(saved)
+        || visible.eq_ignore_ascii_case(saved)
+        || (!visible.eq_ignore_ascii_case(stored) && !visible.eq_ignore_ascii_case("Model"))
+    {
+        return None;
+    }
+    Some(saved)
+}
+
+// Только при открытии. Не меняем чужие вкладки, параметры печати и
+// видовые экраны. При неоднозначном владельце оставляем выбор редактору.
+pub(crate) fn restore_opened(
+    host: &dyn ocs_plugin_api::host::PluginRequestSender,
+    tab_id: u64,
+    doc: &ocs_plugin_api::host::document::acadrust::CadDocument,
+) {
+    use crate::level::series::display::request;
+    use ocs_plugin_api::ipc::protocol::{PluginRequest as Req, PluginResponse as Resp};
+
+    let Some(stored) = doc.drawing_variable("CTAB") else {
+        return;
+    };
+    let Some(block) = doc.block_records.get("*Paper_Space") else {
+        return;
+    };
+    if block.handle.is_null() || doc.header.paper_space_block_handle != block.handle {
+        return;
+    }
+    let mut owners = doc.objects.values().filter_map(|o| match o {
+        ObjectType::Layout(l) if l.block_record == block.handle => Some(l),
+        _ => None,
+    });
+    let Some(layout) = owners.next() else { return };
+    if owners.next().is_some() || layout.name.is_empty() {
+        return;
+    }
+    let model = doc.header.show_model_space;
+    if stored.is_empty() || stored.eq_ignore_ascii_case(if model { "Model" } else { &layout.name })
+    {
+        return;
+    }
+    let is_sheet_view = |e: &E| {
+        matches!(e, E::Viewport(v) if v.id == 1
+        && (layout.viewport.is_null() || layout.viewport == v.common.handle))
+    };
+    if !model && !doc.entities_in_block(&block.name).any(is_sheet_view) {
+        return;
+    }
+    if !doc
+        .entities_in_block(&block.name)
+        .any(|e| matches!(e, E::LwPolyline(_)) && matches!(net::read(doc, e), Some((19, _))))
+    {
+        return;
+    }
+    let Ok(Resp::DocumentPath(Some(path))) = request(host, || Req::DocumentPath { tab_id }) else {
+        return;
+    };
+    if !std::path::Path::new(&path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("dwg"))
+    {
+        return;
+    }
+    let setting = |name: &str| {
+        request(host, || Req::GetSystemVariable {
+            name: name.to_owned(),
+        })
+    };
+    let Ok(Resp::SystemVariable(Some(HostSettingValue::Text(tab)))) = setting("CTAB") else {
+        return;
+    };
+    let Some(target) = restored_tab(&tab, stored, model, &layout.name) else {
+        return;
+    };
+    if !tab.eq_ignore_ascii_case("Model")
+        && !matches!(
+            setting("CVPORT"),
+            Ok(Resp::SystemVariable(Some(HostSettingValue::Number(1.))))
+        )
+    {
+        return;
+    }
+    // Не повторяем смену вкладки с задержкой, если документ занят.
+    let op = TableOperation::LayoutSetCurrent {
+        name: target.to_owned(),
+    };
+    if !matches!(
+        host.request(Req::TableOperation { operation: op }),
+        Ok(Resp::TableResult(Ok(_)))
+    ) {
+        let _ = host.request(Req::PushOutput(format!(
+            "Open SPDS · В DWG сохранена вкладка «{target}». Не удалось открыть её автоматически."
+        )));
+    }
+}
+
 pub(crate) fn active(host: &dyn HostApi) -> Option<&Layout> {
     if !matches!(
         host.system_variable("CVPORT"),
@@ -251,7 +352,9 @@ pub(super) fn sync(
                 line: format!("LIMITS 0,0 {w},{h}"),
             });
             if !matches!(result, Ok(r) if r.error.is_none() && r.blocked_by.is_none()) {
-                host.push_output("Проверьте пределы активного листа. Для передачи используйте «Копия для СПДС.NET».");
+                host.push_output(
+                    "Проверьте пределы активного листа командой LIMITS перед сохранением.",
+                );
             }
         }
     }
@@ -266,6 +369,19 @@ pub(super) fn sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_restore_conflicting_saved_layouts() {
+        assert_eq!(restored_tab("А3", "А3", false, "А2"), Some("А2"));
+        assert_eq!(restored_tab("А3", "А3", true, "А2"), Some("Model"));
+        assert_eq!(restored_tab("Model", "Model", false, "А2"), Some("А2"));
+        assert_eq!(restored_tab("Model", "А3", false, "А2"), Some("А2"));
+        assert_eq!(restored_tab("Другой", "А3", false, "А2"), None);
+        assert_eq!(restored_tab("А2", "А3", false, "А2"), None);
+        assert_eq!(restored_tab("Model", "А2", false, "А2"), None);
+        assert_eq!(restored_tab("А3", "", false, "А2"), None);
+    }
+
     #[test]
     fn preserve_named_plot_setup() {
         let mut l = Layout::new("План");

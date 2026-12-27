@@ -1,5 +1,6 @@
 """Проверка настоящего пространства листа и параметров печати из DWG."""
 import os
+from math import cos, radians, sin
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -53,9 +54,17 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
 
     def render(stem, w, h, name="Layout1"):
         drawing = save(stem+".dwg", settle=True)
-        open_page(drawing, name)
+        # Проверяем исходную вкладку сразу после открытия, до layout_activate.
+        fresh(drawing)
         dxf = save(stem+".dxf", settle=True)
         layout = inspect(dxf, name, w, h)
+        assert layout.block_record.dxf.name == "*Paper_Space", (stem, name)
+        header = layout.doc.header
+        assert header["$TILEMODE"] == 0
+        assert tuple(header["$PLIMMIN"])[:2] == (0, 0)
+        assert tuple(header["$PLIMMAX"])[:2] == (w, h), (stem, header["$PLIMMAX"])
+        # В режиме --serve открытие начинает сеанс в модели.
+        act("layout_activate", name=name)
         page = layout.dxf_layout.dxf
         assert tuple(page.limmax)==(w,h,0), (stem,page.limmax)
         assert tuple(page.limmin)==(0,0,0)
@@ -116,6 +125,23 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
     open_page(out / "QA-Two-SPDS.dwg")
     both_pages = save("QA-Two-SPDS.dxf",settle=True)
     for name,w,h in [("Layout1",210,297),("План",420,297)]:
+        regular = inspect(out/"QA-Two.dxf",name,w,h)
+        assert not regular.dxf_layout.dxf.current_style_sheet
+        assert tuple(regular.dxf_layout.dxf.limmax) == (w,h,0)
+        assert sum(len(b.attribs) for b in regular.query("INSERT")) == 49
+        blanks = [a.dxf for b in regular.query("INSERT") for a in b.attribs
+                  if not a.dxf.text and a.dxf.halign==1 and a.dxf.valign==2 and not a.has_embedded_mtext_entity]
+        assert len(blanks) == 8
+        reset = []
+        for a in blanks:
+            angle = radians(a.rotation)
+            expected = a.align_point + (sin(angle)*a.height/2, -cos(angle)*a.height/2, 0)
+            if not a.insert.isclose(expected, abs_tol=1e-6, rel_tol=0):
+                assert a.insert.isclose(a.align_point, abs_tol=1e-6, rel_tol=0), a.tag
+                reset.append(a.tag)
+        print(name, "Пустые поля без отступа после обычной записи", reset, flush=True)
+        if os.getenv("SPDS_STRICT_SAVE") == "1":
+            assert not reset, (name, reset)
         sheet = inspect(both_pages,name,w,h)
         assert not sheet.dxf_layout.dxf.current_style_sheet
         empty = [a.dxf for b in sheet.query("INSERT") for a in b.attribs
@@ -223,10 +249,7 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
             assert start("FORMAT_EDIT")["copier"]["Text"]=="6"
             submit("copier=7", "size=0")
             wait_graphics(act)
-            current = out / "QA-LivePages.dwg"
-            start("FORMAT_SAVE")
-            submit(f"file={current}")
-            assert current.is_file(),act("history")["entries"][-4:]
+            current = save("QA-LivePages.dwg", settle=True)
             fresh(current)
             path = save("QA-LivePages.dxf",settle=True)
             a3 = inspect(path,"План",420,297)

@@ -206,6 +206,16 @@ fn release_ribbon_has_only_tested_commands() {
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
     assert_eq!(groups.len(), 8);
+    // Порядок команд сам по себе не проверяет компактность панели.
+    let [RibbonItem::LargeDropdown { items, default, .. }, RibbonItem::Tool(plan)] =
+        groups[2].tools.as_slice()
+    else {
+        panic!("Для отметок нужны одно большое меню и маленькая кнопка плана")
+    };
+    assert_eq!(
+        (*default, items.len(), plan.id),
+        (level::CREATE, 3, level::plan::PREFIX)
+    );
     let expected = [
         (
             "Оси",
@@ -227,9 +237,9 @@ fn release_ribbon_has_only_tested_commands() {
             "Отметки уровня",
             vec![
                 level::CREATE,
-                level::plan::PREFIX,
                 "SPDS_LEVEL_BASE",
                 "SPDS_LEVEL_ALIGN",
+                level::plan::PREFIX,
             ],
         ),
         (
@@ -281,7 +291,6 @@ fn release_ribbon_has_only_tested_commands() {
                 "SPDS_LIBRARY",
                 "SPDS_TABLE",
                 "SPDS_FRAME",
-                "SPDS_FORMAT_SAVE",
             ],
         ),
         ("Стили", vec![styles::COMMAND]),

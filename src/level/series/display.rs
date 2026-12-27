@@ -37,6 +37,7 @@ impl Event {
 }
 
 struct Job {
+    opened: bool,
     // Только версия полученной дельты. Ни ревизия чтения, ни последующий
     // BumpGeometry не подтверждают ещё не обработанную версию.
     version: Option<u64>,
@@ -343,6 +344,11 @@ impl Job {
             let Resp::Document(doc) = request(host, || Req::DocumentSnapshot)? else {
                 return Err("Не удалось получить данные отметок".into());
             };
+            // Используем тот же снимок. В обработчике уведомления запросы к
+            // редактору могут быть запрещены до возврата из текущей команды.
+            if self.opened {
+                crate::frame::paper::restore_opened(host, self.tab, &doc);
+            }
             baseline = Some(super::movement::Snapshot::read(&doc));
             let masks = Masks::new(&doc);
             has_masks = masks.active();
@@ -423,6 +429,7 @@ fn run(rx: mpsc::Receiver<Event>) {
                         tabs.entry(job.tab).or_default().grant = None;
                     }
                     if let Some(prev) = latest.remove(&job.tab) {
+                        job.opened |= prev.opened;
                         job.version = job.version.or(prev.version);
                         if job.changed.as_ref().is_some_and(BTreeSet::is_empty) {
                             // Пустая дельта не меняет снимок, ожидаемый Tracker.
@@ -489,7 +496,7 @@ fn run(rx: mpsc::Receiver<Event>) {
 
 impl Display {
     pub(crate) fn load(&mut self, host: &dyn HostApi) {
-        self.schedule(host, host.tab_id(), None, None);
+        self.schedule(host, host.tab_id(), None, None, false);
     }
 
     pub(crate) fn notify(
@@ -506,12 +513,16 @@ impl Display {
         };
         self.movement.notify(host, event, selected);
         if let Some((tab, version)) = commit {
-            self.schedule(host, tab, None, Some(version));
+            self.schedule(host, tab, None, Some(version), false);
         }
         match event {
-            N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => {
-                self.schedule(host, *tab_id, None, None)
-            }
+            N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => self.schedule(
+                host,
+                *tab_id,
+                None,
+                None,
+                matches!(event, N::DocumentOpened { .. }),
+            ),
             N::DocumentChangedDelta {
                 tab_id,
                 version,
@@ -531,7 +542,7 @@ impl Display {
                         .map(|h| h.value())
                         .collect::<BTreeSet<_>>()
                 });
-                self.schedule(host, *tab_id, changed, Some(*version));
+                self.schedule(host, *tab_id, changed, Some(*version), false);
             }
             N::DocumentTabClosed { tab_id } => {
                 if let Some(queue) = &self.queue {
@@ -548,6 +559,7 @@ impl Display {
         tab: u64,
         changed: Option<BTreeSet<u64>>,
         version: Option<u64>,
+        opened: bool,
     ) {
         if tab != host.tab_id() {
             return;
@@ -566,6 +578,7 @@ impl Display {
             self.movement.invalidate(tab)
         };
         let _ = queue.send(Event::Refresh(Job {
+            opened,
             version,
             tab,
             host,
@@ -609,6 +622,7 @@ mod tests {
         impl Script {
             fn refresh(self, version: u64) -> Event {
                 Event::Refresh(Job {
+                    opened: false,
                     version: Some(version),
                     tab: 42,
                     host: Box::new(self),

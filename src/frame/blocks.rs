@@ -12,6 +12,30 @@ use ocs_plugin_api::ipc::protocol::{PluginRequest as Req, PluginResponse as Resp
 
 const STYLE: &str = "GOST-2.304_Type-B";
 
+// В СПДС.NET начало пустого однострочного поля отстоит от центра
+// на половину высоты шрифта в локальной системе текста, в том числе
+// после очистки ранее заполненного реквизита.
+fn centered_start(center: Vector3, height: f64, rotation: f64) -> Vector3 {
+    let (sin, cos) = rotation.sin_cos();
+    center + Vector3::new(sin, -cos, 0.) * (0.5 * height)
+}
+
+pub(super) fn set_empty_start(a: &mut AttributeEntity) -> bool {
+    if !a.value.is_empty()
+        || a.is_multiline
+        || a.embedded_mtext.is_some()
+        || a.horizontal_alignment as i32 != 1
+        || a.vertical_alignment as i32 != 2
+        || !a.height.is_finite()
+        || a.height <= 0.
+        || !a.rotation.is_finite()
+    {
+        return false;
+    }
+    a.insertion_point = centered_start(a.alignment_point, a.height, a.rotation);
+    true
+}
+
 fn template(name: &str) -> Result<Vec<E>, String> {
     let file = format!("{name}.dwg");
     let path = crate::extra::template(&format!("Stamps/{file}")).ok_or_else(|| {
@@ -30,9 +54,8 @@ fn template(name: &str) -> Result<Vec<E>, String> {
                     && def.vertical_alignment as i32 == 2
                     && def.default_value.is_empty()
                 {
-                    let (sin, cos) = def.rotation.sin_cos();
                     def.insertion_point =
-                        def.alignment_point + Vector3::new(sin, -cos, 0.) * (0.5 * def.height);
+                        centered_start(def.alignment_point, def.height, def.rotation);
                 }
                 if let Some(m) = &mut def.embedded_mtext {
                     m.common = EntityCommon::default();
@@ -107,9 +130,8 @@ impl Block {
                 }
                 value.apply_transform(&transform);
                 if value.horizontal_alignment as i32 == 1 && value.vertical_alignment as i32 == 2 {
-                    let (sin, cos) = value.rotation.sin_cos();
                     value.insertion_point =
-                        value.alignment_point + Vector3::new(sin, -cos, 0.) * (0.5 * value.height);
+                        centered_start(value.alignment_point, value.height, value.rotation);
                 }
                 insert.attributes.push(value);
             }
@@ -330,4 +352,35 @@ pub(super) fn place(
     };
     host.end_undo_group();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ocs_plugin_api::host::document::acadrust::entities::attribute_definition::{
+        HorizontalAlignment, VerticalAlignment,
+    };
+
+    #[test]
+    fn cleared_stamp_field_keeps_its_rotated_baseline() {
+        let mut a = AttributeEntity::new("ЛИСТ".into(), "9".into());
+        a.horizontal_alignment = HorizontalAlignment::Center;
+        a.vertical_alignment = VerticalAlignment::Middle;
+        a.alignment_point = Vector3::new(100., 50., 2.);
+        a.height = 2.5;
+        let old = a.insertion_point;
+        assert!(!set_empty_start(&mut a));
+        assert_eq!(a.insertion_point, old);
+        a.set_value("");
+        assert!(set_empty_start(&mut a));
+        assert_eq!(a.insertion_point, Vector3::new(100., 48.75, 2.));
+        a.rotation = std::f64::consts::FRAC_PI_2;
+        assert!(set_empty_start(&mut a));
+        assert!((a.insertion_point - Vector3::new(101.25, 50., 2.)).length() < 1e-8);
+        a.is_multiline = true;
+        assert!(!set_empty_start(&mut a));
+        a.is_multiline = false;
+        a.horizontal_alignment = HorizontalAlignment::Left;
+        assert!(!set_empty_start(&mut a));
+    }
 }

@@ -1,6 +1,6 @@
 //! Передача DWG из текущего снимка редактора или из последней версии на диске.
 //! Обе команды создают новый файл только после проверочного чтения.
-use super::{net, paper, Vector2, Vector3, E};
+use super::{blocks, net, paper, Vector2, E};
 use super::{
     CommandStep, DialogDef, DialogResponse, Drawing, InteractiveCommand, Pt, Values, C, V,
 };
@@ -103,17 +103,8 @@ fn normalize(doc: &mut Document) -> Result<usize, String> {
             return Err("Не найдена вставка штампа.".into());
         };
         for a in &mut b.attributes {
-            if a.value.is_empty()
-                && !a.is_multiline
-                && a.embedded_mtext.is_none()
-                && a.horizontal_alignment as i32 == 1
-                && a.vertical_alignment as i32 == 2
-                && a.height > 0.
-                && (a.insertion_point - a.alignment_point).length() < 1e-8
+            if (a.insertion_point - a.alignment_point).length() < 1e-8 && blocks::set_empty_start(a)
             {
-                let (sin, cos) = a.rotation.sin_cos();
-                a.insertion_point =
-                    a.alignment_point + Vector3::new(sin, -cos, 0.) * (0.5 * a.height);
                 count += 1;
             }
         }

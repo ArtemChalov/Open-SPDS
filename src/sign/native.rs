@@ -107,11 +107,24 @@ fn unique(page: Page, version: u64, copy: bool) -> HashMap<u64, Matrix> {
     found
 }
 
+pub(crate) type Copies = std::collections::BTreeMap<u64, u64>;
+fn placement(edit: &Edit) -> Option<Copies> {
+    let mut m = Copies::new();
+    for [old, new] in &edit.copies {
+        let a = u64::from_str_radix(old, 16).ok()?;
+        let b = u64::from_str_radix(new, 16).ok()?;
+        if a == 0 || b == 0 || a == b || m.insert(a, b).is_some() {
+            return None;
+        }
+    }
+    (!m.is_empty()).then_some(m)
+}
+
 pub(crate) fn changes(
     host: &mut dyn HostApi,
     (after, version): (u64, u64),
     copy: bool,
-) -> HashMap<u64, Matrix> {
+) -> (Changes, Vec<Copies>) {
     let req = OpRequest::new(
         1,
         OP_DRAWING_EDITS,
@@ -119,28 +132,46 @@ pub(crate) fn changes(
         serde_json::json!({"after":after}).to_string(),
     );
     let Ok(result) = host.op_invoke(&req) else {
-        return HashMap::new();
+        return Default::default();
     };
     let Some(OpItemOutcome::Applied { summary_json }) = result.results.first().map(|r| &r.outcome)
     else {
-        return HashMap::new();
+        return Default::default();
     };
     let Ok(page) = serde_json::from_str::<Page>(summary_json) else {
-        return HashMap::new();
+        return Default::default();
+    };
+    let mut copies: Vec<_> = if copy {
+        page.edits
+            .iter()
+            .filter(|e| e.version <= version && e.version > after)
+            .filter_map(placement)
+            .collect()
+    } else {
+        Vec::new()
     };
     let found = unique(page, version, copy);
+    copies.retain(|m| m.values().all(|h| found.contains_key(h)));
     if std::env::var_os("OPEN_SPDS_TRACE_EDITS").is_some() {
         eprintln!(
             "Open SPDS native after={after} version={version} copy={copy} mapped={}",
             found.len()
         );
     }
-    found
+    (found, copies)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn copy_handles_are_hex_and_local_to_a_placement() {
+        let mut page = test_page();
+        let edit = &mut page.edits[0];
+        assert_eq!(placement(edit), Some(Copies::from([(0x9c, 0xa2)])));
+        edit.copies.push(["9C".into(), "B0".into()]);
+        assert_eq!(placement(edit), None);
+    }
     fn test_page() -> Page {
         serde_json::from_value(serde_json::json!({"version":3,"complete":true,"next":null,"edits":[
             {"operation":"move","version":3,"matrix":[1,0,0,10,0,1,0,20,0,0,1,0,0,0,0,1],"copies":[["9C","A2"]]}]})).unwrap()

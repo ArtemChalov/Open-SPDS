@@ -47,7 +47,7 @@ def check(proc, tmp):
     send("new")
     doc = send("state", protocol=1)["document_id"]
     # Отсутствие команды проверяем и через диспетчер, помимо состава ленты.
-    for name in ("SPDS_FIND", "SPDS_FRAME", "SPDS_WELD"):
+    for name in ("SPDS_FIND", "SPDS_WELD"):
         req = dict(op="start", protocol=1, document_id=doc, request_id=uuid.uuid4().hex, cmd=name)
         proc.stdin.write(json.dumps(req) + "\n")
         proc.stdin.flush()

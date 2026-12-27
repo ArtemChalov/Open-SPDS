@@ -22,6 +22,7 @@ struct CopyRun {
     version: u64,
     before: Option<Arc<Snapshot>>,
     edits: crate::sign::CopyEdits,
+    placements: Vec<crate::sign::native::Copies>,
 }
 
 impl CopyRun {
@@ -35,7 +36,12 @@ impl CopyRun {
         if added.is_empty() {
             return Ok(());
         }
-        let matrices = crate::sign::native::changes(host, (previous, version), true);
+        let (matrices, placements) = crate::sign::native::changes(host, (previous, version), true);
+        self.placements.extend(
+            placements
+                .into_iter()
+                .filter(|m| m.values().any(|id| added.contains(&Handle::new(*id)))),
+        );
         let before = self
             .before
             .get_or_insert_with(|| Arc::new(Snapshot::read(host.document())));
@@ -45,7 +51,12 @@ impl CopyRun {
     }
 
     fn finish(self, host: &mut dyn HostApi, tab_id: u64) -> Result<(), String> {
-        self.edits.commit(host, tab_id, self.version)
+        let records = if self.placements.is_empty() {
+            vec![]
+        } else {
+            crate::frame::links::copied(host.document(), &self.placements)
+        };
+        self.edits.commit(host, tab_id, self.version, records)
     }
 }
 
@@ -59,12 +70,17 @@ pub(crate) struct Snapshot {
     native: HashMap<Handle, Mark>,
     signs: crate::sign::Anchors,
     copy_slope: Option<bool>,
+    frames: bool,
     blocks: HashMap<Handle, Mark>,
 }
 
 impl Snapshot {
     pub(crate) fn read(doc: &ocs_plugin_api::host::Document) -> Self {
         let mut snapshot = Self::default();
+        snapshot.frames = crate::frame::paper::layouts(doc).any(|e| {
+            matches!(e, E::LwPolyline(_))
+                && matches!(crate::frame::net::read(doc, e), Some((19, _)))
+        });
         for entity in doc.model_space_entities() {
             match entity {
                 E::LwPolyline(p) if p.common.extended_data.get_record("SPDS.NET").is_some() => {
@@ -224,7 +240,7 @@ impl Tracker {
     pub(super) fn pending_copy(&self, tab: u64) -> Option<u64> {
         self.copies
             .get(&tab)
-            .filter(|run| !run.edits.is_empty())
+            .filter(|run| !run.edits.is_empty() || !run.placements.is_empty())
             .map(|run| run.version)
     }
 
@@ -251,7 +267,7 @@ impl Tracker {
                 .filter(|_| host.tab_id() == *tab_id)
             {
                 if let Err(e) = run.finish(host, *tab_id) {
-                    host.push_error(&format!("Не удалось обновить подписи копий. {e}"));
+                    host.push_error(&format!("Не удалось обновить записи копий. {e}"));
                 }
             }
         }
@@ -277,10 +293,11 @@ impl Tracker {
                     // документа. В таком вызове document() вернёт пустой
                     // чертёж. Недостающие данные восстановим по дельте.
                     if let Some(m) = &marks {
-                        if cmd == "COPY" && m.copy_slope == Some(false) {
+                        if cmd == "COPY" && !m.frames && m.copy_slope == Some(false) {
                             return;
                         }
-                        if m.signs.is_empty()
+                        if !(cmd == "COPY" && m.frames)
+                            && m.signs.is_empty()
                             && (cmd != "MOVE" || m.native.is_empty() && m.blocks.is_empty())
                         {
                             return;
@@ -348,7 +365,7 @@ impl Tracker {
                 if host.tab_id() != *tab_id || !added.is_empty() || !deleted.is_empty() {
                     return;
                 }
-                let matrices = crate::sign::native::changes(host, (previous, *version), false);
+                let (matrices, _) = crate::sign::native::changes(host, (previous, *version), false);
                 // После отмены или повтора снимок выделения может уже
                 // содержать новые вершины, но ещё прежние значения vl.
                 // Журнал редактора однозначно задаёт предыдущую геометрию.

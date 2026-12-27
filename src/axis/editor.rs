@@ -34,6 +34,7 @@ pub(crate) struct Editor {
     signs: crate::sign::styles::Editor,
     views: crate::sign::styles::Editor,
     breaks: crate::sign::styles::Editor,
+    formats: crate::frame::styles::Editor,
     used: HashSet<String>,
     fonts: Vec<String>,
     layers: Vec<String>,
@@ -128,6 +129,7 @@ impl Editor {
             signs: crate::sign::styles::Editor::new(host, false),
             views: crate::sign::styles::Editor::new(host, true),
             breaks: crate::sign::styles::Editor::breaks(host),
+            formats: crate::frame::styles::Editor::new(doc, layers.clone(), fonts.clone()),
             grids: [false, true]
                 .map(|polar| grid::styles::editor::Editor::new(doc, polar, &before)),
             draft: before.clone(),
@@ -349,6 +351,7 @@ impl Editor {
         self.leaders.sync(v).map_err(|err| (4, err))?;
         self.views.sync(v).map_err(|err| (6, err))?;
         self.breaks.sync(v).map_err(|err| (7, err))?;
+        self.formats.sync(v).map_err(|err| (8, err))?;
         self.signs.sync(v).map_err(|err| (5, err))?;
         for (i, result) in self.grids.iter_mut().enumerate() {
             if let Ok(grid) = result {
@@ -369,6 +372,7 @@ impl Editor {
         pairs.extend(self.signs.pairs());
         pairs.extend(self.views.pairs());
         pairs.extend(self.breaks.pairs());
+        pairs.extend(self.formats.pairs());
         Ok(pairs.iter().any(|(a, b)| a != b).then_some(Changes(pairs)))
     }
     pub(crate) fn leader_page(&self, d: &mut DialogDef) -> C {
@@ -385,6 +389,15 @@ impl Editor {
             .action(&e.control_id, v)
             .map(|update| update.map(Reply::UpdateValues))
             .map_err(|err| (4, err))
+    }
+    pub(crate) fn format_page(&self) -> C {
+        self.formats.controls()
+    }
+    pub(crate) fn format_action(&mut self, e: &DialogEvent) -> Result<(), (usize, String)> {
+        let v = &e.current_values;
+        self.draft.styles[self.selected] = self.parse(v).map_err(|e| (0, e))?;
+        self.sync_grids(v)?;
+        self.formats.action(&e.control_id, v).map_err(|e| (8, e))
     }
     pub(crate) fn break_page(&self, d: &mut DialogDef) -> C {
         self.breaks.controls(d)

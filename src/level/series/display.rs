@@ -245,6 +245,8 @@ fn owner_graphics(
         Some(graphics(&mark, rev))
     } else if let Some(mark) = crate::level::plan::net::read(doc, e) {
         Some(mark.graphics(rev))
+    } else if let Some(item) = crate::frame::net::graphics(doc, e, rev) {
+        Some(item)
     } else if let Some(sign) = crate::sign::read(doc, e) {
         Some(
             copies
@@ -267,8 +269,7 @@ fn owner_graphics(
 pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
     let doc = host.document();
     let masks = Masks::new(doc);
-    let items = doc
-        .model_space_entities()
+    let items = crate::frame::paper::layouts(doc)
         .filter_map(|e| {
             Some((
                 e.common().handle.value(),
@@ -303,7 +304,7 @@ impl Job {
         if self.changed.as_ref().is_some_and(BTreeSet::is_empty) {
             return Ok(());
         }
-        let mut query = json!({"space":"Model","xdata_app":"SPDS.NET","limit":1});
+        let mut query = json!({"xdata_app":"SPDS.NET","limit":1});
         // Перемещение маски меняет и графику соседей. Снятие последней
         // маски должно очистить в том числе старые замены обычных линий.
         let mut changed = self.changed.as_ref().filter(|_| !shown.has_masks);
@@ -349,7 +350,7 @@ impl Job {
                 changed = None;
             }
             // drawing.read ещё не отдаёт словарь полилинии с XRecord.
-            for e in doc.model_space_entities() {
+            for e in crate::frame::paper::layouts(&doc) {
                 let h = e.common().handle.value();
                 if changed.is_some_and(|ids| !ids.contains(&h)) {
                     continue;

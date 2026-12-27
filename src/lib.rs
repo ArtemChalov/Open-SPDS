@@ -3,6 +3,7 @@
 mod axis;
 mod extra;
 mod form;
+mod frame;
 mod graphics;
 mod grips;
 mod leader;
@@ -25,7 +26,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, форматы, таблицы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -96,7 +97,8 @@ impl BuiltinPlugin for Spds {
         handle: ocs_plugin_api::host::Handle,
         _point: [f64; 3],
     ) -> bool {
-        axis::edit(host, handle)
+        frame::edit(host, handle, false)
+            || axis::edit(host, handle)
             || leader::edit(host, handle)
             || sign::edit(host, handle)
             || level::plan::edit(host, handle)
@@ -128,7 +130,17 @@ impl BuiltinPlugin for Spds {
             return true;
         }
         let kind = ribbon::Kind::lookup(cmd);
-        if sign::dispatch(host, cmd)
+        if cmd.eq_ignore_ascii_case("SPDS_FRAME") {
+            frame::start(host);
+            return true;
+        }
+        if cmd.eq_ignore_ascii_case(frame::APPLY) {
+            frame::apply(host);
+            return true;
+        }
+        if frame::dispatch(host, cmd)
+            || extra::dispatch(host, cmd)
+            || sign::dispatch(host, cmd)
             || leader::dispatch(host, cmd)
             || axis::dispatch(host, cmd)
             || styles::dispatch(host, cmd)
@@ -193,7 +205,7 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 7);
+    assert_eq!(groups.len(), 8);
     let expected = [
         (
             "Оси",
@@ -256,6 +268,20 @@ fn release_ribbon_has_only_tested_commands() {
                 "SPDS_WAVE_GAP",
                 "SPDS_WAVE",
                 "SPDS_CYLINDER",
+            ],
+        ),
+        (
+            "Форматы",
+            vec![
+                "SPDS_STAMP",
+                "SPDS_STAMP_NEW",
+                "SPDS_SCHEDULE",
+                "SPDS_TABLE_COLLECT",
+                "SPDS_NOTE",
+                "SPDS_LIBRARY",
+                "SPDS_TABLE",
+                "SPDS_FRAME",
+                "SPDS_FORMAT_SAVE",
             ],
         ),
         ("Стили", vec![styles::COMMAND]),

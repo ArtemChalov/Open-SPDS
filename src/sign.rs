@@ -841,19 +841,29 @@ impl CopyEdits {
         host: &mut dyn HostApi,
         tab: u64,
         version: u64,
+        frames: Vec<ocs_plugin_api::drawing::DrawingChange>,
     ) -> Result<(), String> {
         // Внутренний Undo в COPY мог убрать одно из размещений.
         let edits = std::sync::Arc::unwrap_or_clone(self.0)
             .into_iter()
             .filter_map(|(h, pair)| (load(host, h).as_ref() == Some(&pair.0)).then_some(pair))
             .collect::<Vec<_>>();
-        if edits.is_empty() {
+        if edits.is_empty() && frames.is_empty() {
             return Ok(());
         }
-        host.begin_undo_group_joining("Обозначения", tab, version);
+        host.begin_undo_group_joining(
+            if frames.is_empty() {
+                "Обозначения"
+            } else {
+                "Копирование СПДС"
+            },
+            tab,
+            version,
+        );
         let result = edits
             .chunks(ocs_plugin_api::ops::MAX_OP_ITEMS)
-            .try_for_each(|chunk| update(host, chunk));
+            .try_for_each(|chunk| update(host, chunk))
+            .and_then(|_| crate::level::series::source::write(host, "Форматы", frames, &[]));
         host.end_undo_group();
         result
     }

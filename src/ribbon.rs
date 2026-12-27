@@ -37,6 +37,18 @@ commands! {
     Recalc,"SPDS_LEVEL_ALIGN","Выровнять отметки",glyph!("M2 7h9L8 10 5 7M2 17h9l-3 3-3-3","M17 4v16m-3-13 3-3 3 3m-6 10 3 3 3-3");
     Plan,"SPDS_LEVEL_PLAN","Отметка уровня на плане",glyph!("M2 6h20v12H2z","M5 12h5m-2.5-2.5v5M14 10h4v4h-4z");
 }
+pub(crate) mod formats {
+    use super::*;
+    commands! {
+     Stamp,"SPDS_STAMP","Основная надпись",glyph!("M2 5h20v14H2zM2 10h20M2 14h10M12 10v9M6 10v9","M15 13h4m-4 3h2");
+     NewStamp,"SPDS_STAMP_NEW","Новая основная надпись",glyph!("M2 5h20v6M2 5v14h9M2 10h17M2 14h9M6 10v9","M17 13v9M13 17h8");
+     Schedule,"SPDS_SCHEDULE","Штампы, ведомости",glyph!("M2 3h17v4M2 3v14h4M6 7h16v14H6zM6 15h16M6 18h16M10 12v9M18 12v9","M6 12h16M9 10h9");
+     Table,"SPDS_TABLE","Создать таблицу",glyph!("M2 4h20v8M2 4v15h10M2 9h20M2 14h10M8 9v10M15 9v3","M18 13v9M14 17.5h8");
+     Collect,"SPDS_TABLE_COLLECT","Собрать таблицу",glyph!("M3 3v10M7 3v10M11 3v6M1 5h12M1 9h8M11 12h11v9H11zM11 16h11M16 16v5","M3 16v4h5m-2-2 2 2-2 2M16 4h4v5m-2-2 2 2 2-2");
+     Note,"SPDS_NOTE","Технические надписи",glyph!("M8 5h13M8 9h11M8 14h13M8 18h9","M3 4v5m-1 0h2m-2 6q2-3 3 0l-3 4h3");
+     Library,"SPDS_LIBRARY","Редактор библиотеки",glyph!("M2 4h7l3 3h10v5M2 4v15h8M5 9h9M5 12h6","M13 21l1-4 6-6 2 2-6 7z");
+    }
+}
 fn button((id, label, icon): Item) -> ToolDef {
     ToolDef {
         id,
@@ -69,6 +81,7 @@ pub fn groups() -> Vec<RibbonGroup> {
             "M2 18l2-4 2 4m12-10 2-4 2 4"
         ),
     );
+    use formats::Kind::{Collect, Library, NewStamp, Note, Schedule, Stamp, Table};
     let panels = [
         RibbonGroup {
             title: "Оси",
@@ -325,6 +338,38 @@ pub fn groups() -> Vec<RibbonGroup> {
                     glyph!(
                         "M2 6v12m20-12v12M2 18q10 6 20 0",
                         "M2 6q5-7 10 0t10 0M12 6q5-7 10 0"
+                    ),
+                ))),
+            ],
+        },
+        RibbonGroup {
+            title: "Форматы",
+            tools: vec![
+                RibbonItem::Dropdown {
+                    id: "SPDS_STAMPS_MENU".into(),
+                    icon: Stamp.item().2,
+                    items: vec![Stamp.item(), NewStamp.item(), Schedule.item()],
+                    default: "SPDS_STAMP",
+                },
+                RibbonItem::Tool(button(Collect.item())),
+                RibbonItem::Dropdown {
+                    id: "SPDS_NOTES_MENU".into(),
+                    icon: Note.item().2,
+                    items: vec![Note.item(), Library.item()],
+                    default: "SPDS_NOTE",
+                },
+                RibbonItem::LargeTool(button(("SPDS_TABLE", "Создать\nтаблицу", Table.item().2))),
+                RibbonItem::LargeTool(button((
+                    "SPDS_FRAME",
+                    "Формат",
+                    glyph!("M5 2h10l4 4v16H5zM15 2v5h4", "M8 9v10h9v-4h-7v4m3-4v4"),
+                ))),
+                RibbonItem::LargeTool(button((
+                    "SPDS_FORMAT_SAVE",
+                    "Копия для\nСПДС.NET",
+                    glyph!(
+                        "M3 2h13l4 4v8M3 2v17h8M7 2v6h8V2M7 19v-7h6",
+                        "M13 18h9m-4-4 4 4-4 4"
                     ),
                 ))),
             ],

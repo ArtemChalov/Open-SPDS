@@ -115,6 +115,7 @@ impl Catalog {
             if get(s, "tp")?
                 != match slot {
                     1..=10 => ["", "1", "36", "37", "3", "4", "5", "6", "7", "8", "9"][slot],
+                    20..=22 => ["19", "20", "22"][slot - 20],
                     _ => crate::sign::by_slot(slot).ok_or(BAD)?.code(),
                 }
                 || !id(s).bytes().all(|c| c.is_ascii_digit())
@@ -246,6 +247,7 @@ fn key(slot: usize) -> &'static str {
         2 => grid::style_key(false),
         3 => grid::style_key(true),
         4..=10 => crate::leader::KINDS[slot - 4].style_key(),
+        20..=22 => crate::frame::net::KEYS[slot - 20],
         _ => crate::sign::by_slot(slot)
             .expect("registered style slot")
             .style_key(),
@@ -276,6 +278,10 @@ pub(super) fn save(host: &mut dyn HostApi, pairs: &[(Catalog, Catalog)]) -> Resu
     let records = records(pairs)?;
     let mut used = used(doc)?;
     for (old, new) in pairs {
+        if (20..=22).contains(&old.slot) {
+            crate::frame::styles::validate(doc, old, new)?;
+            continue;
+        }
         if old.slot > 10 {
             crate::sign::styles::validate(doc, old, new)?;
             continue;
@@ -339,6 +345,9 @@ pub(super) fn save(host: &mut dyn HostApi, pairs: &[(Catalog, Catalog)]) -> Resu
     affected.extend(crate::leader::styles::refresh(doc, pairs)?);
     affected.extend(crate::sign::styles::refresh(doc, pairs)?);
     let result = source::write(host, "Стили чертежа", records, &[]);
+    if result.is_ok() && pairs.iter().any(|(a, b)| a.slot == 20 && a != b) {
+        crate::level::series::display::regenerate(host)?;
+    }
     if result.is_ok() && !affected.is_empty() {
         crate::level::series::display::publish_written(host, affected.into_iter());
     }

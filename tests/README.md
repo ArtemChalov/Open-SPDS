@@ -4,13 +4,14 @@
 
 ```powershell
 $env:SPDS_OCS_EXE = 'C:\OpenCADStudio\OpenCADStudio.exe'
-foreach ($name in 'native_ribbon','compatibility','axis','axis_arrays','axis_styles','grid_styles','leaders','signs','sign_variants','views','breaks/panel','breaks/cylinder','breaks/grips','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
+foreach ($name in 'native_ribbon','compatibility','formats/exchange','axis','axis_arrays','axis_styles','grid_styles','leaders','signs','sign_variants','views','breaks/panel','breaks/cylinder','breaks/grips','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
     python -X utf8 "tests/$name.py"
     if ($LASTEXITCODE) { throw $name }
 }
 ```
 
-- `native_ribbon` сверяет состав девяти панелей и команды редактора, запускает 122 пункта ленты, включая все строки раскрывающихся меню. Это 38 команд СПДС и 82 штатные команды. По два раза встречаются `BOUNDARY` и `SPDS_BREAK`. Отдельно проверяются построение, перенос, шесть вариантов выравнивания, перевод свойств по слою, отмена и повтор.
+- `native_ribbon` сверяет состав десяти панелей и команды редактора, запускает 131 пункт ленты, включая все строки раскрывающихся меню. Это 47 команд СПДС и 82 штатные команды. По два раза встречаются `BOUNDARY` и `SPDS_BREAK`. Отдельно проверяются построение, перенос, шесть вариантов выравнивания, перевод свойств по слою, отмена и повтор.
+- [`formats/exchange`](formats.md) проверяет построение и правку листа, связанные атрибуты, личные шаблоны, библиотеку, настройки стиля, таблицы и возврат из DWG. Сценарий `formats/compare` сравнивает содержимое DWG и растры. В `formats/sheets` проверяются правка и обмен на нескольких листах, в `formats/sizes` проверяются размеры рамок, бумаги и PDF для 48 сочетаний.
 - [`breaks/panel`](breaks.md) проверяет шесть команд обрывов, ручки, маски, запись DWG, правку, стили, отмену и повтор, экран и печать при 1:1 и 1:100.
 - `breaks/cylinder` строит 48 вариантов цилиндра и сверяет 288 положений ручек после чтения DWG. `breaks/grips` проверяет 38 перетаскиваний на шести командах.
 - `breaks/sequence` проверяет восемь последовательных перемещений ручек по образцу СПДС.NET, три промежуточных DWG, два нестандартных стиля и смену стиля после ввода размеров. Требуется ezdxf. [Порядок правок](breaks.md#последовательные-правки).

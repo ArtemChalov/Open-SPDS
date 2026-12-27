@@ -60,7 +60,7 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Стили"], list(spds)
+    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Форматы", "Стили"], list(spds)
     assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
@@ -78,6 +78,9 @@ def check(proc, tmp):
     assert list(map(entries, spds["Обрывы"])) == [
         ["SPDS_BREAK"], ["SPDS_BREAK_AREA", "SPDS_GAP", "SPDS_BREAK"],
         ["SPDS_WAVE_GAP", "SPDS_WAVE"], ["SPDS_CYLINDER"]]
+    assert list(map(entries, spds["Форматы"])) == [
+        ["SPDS_STAMP","SPDS_STAMP_NEW","SPDS_SCHEDULE"], ["SPDS_TABLE_COLLECT"],
+        ["SPDS_NOTE","SPDS_LIBRARY"], ["SPDS_TABLE"], ["SPDS_FRAME"], ["SPDS_FORMAT_SAVE"]]
     assert list(map(entries, spds["Стили"])) == [["SPDS_STYLE"]]
 
     # В keytips виден первый уровень выдвижной панели. Вложенные варианты
@@ -170,8 +173,8 @@ def check(proc, tmp):
     assert dialog["title"] == "Редактор стилей"
     tabs = dialog["rows"][0]["controls"][0]["Tabs"]
     assert tabs["labels"] == ["Стили осей", "Стиль отметок",
-                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения", "Виды, разрезы", "Обрывы"]
-    assert len(tabs["pages"]) == 8
+                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения", "Виды, разрезы", "Обрывы", "Форматы"]
+    assert len(tabs["pages"]) == 9
     action("plugin_dialog", "cancel")
     check_tab()
     print("Native tools, axis, four level commands, shared style editor OK")
@@ -293,8 +296,8 @@ def all_commands(proc, tmp):
                 count += 1
                 seen.add(target)
                 print("RIBBON", panel, button["target"], target, "OK", flush=True)
-    assert len(seen) == 120 and count == 122
-    print("122 ribbon entries, 120 distinct commands OK")
+    assert len(seen) == 129 and count == 131
+    print("131 ribbon entries, 129 distinct commands OK")
 
 
 if __name__ == "__main__":

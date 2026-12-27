@@ -19,7 +19,7 @@ use std::{
 pub(crate) const COMMAND: &str = "SPDS_STYLE";
 const SAVE: &str = "SPDS_STYLE_APPLY";
 const TABS: &str = "style_page";
-const LABELS: [&str; 8] = [
+const LABELS: [&str; 9] = [
     "Стили осей",
     "Стиль отметок",
     "Массив координационных осей",
@@ -28,8 +28,9 @@ const LABELS: [&str; 8] = [
     "Обозначения",
     "Виды, разрезы",
     "Обрывы",
+    "Форматы",
 ];
-const HINTS: [&str; 8] = [
+const HINTS: [&str; 9] = [
     form::HINT,
     LEVEL_HINT,
     "rect_hint",
@@ -38,6 +39,7 @@ const HINTS: [&str; 8] = [
     "sign_hint",
     "view_hint",
     "break_hint",
+    "fmt_hint",
 ];
 const LEVEL_HINT: &str = "level_hint";
 static PENDING: LazyLock<Mutex<HashMap<u64, Changes>>> = LazyLock::new(Default::default);
@@ -174,6 +176,10 @@ impl Editor {
             Ok(axes) => axes.break_page(&mut form),
             Err(e) => message("break_hint", e),
         });
+        pages.push(match &self.axes {
+            Ok(axes) => axes.format_page(),
+            Err(e) => message("fmt_hint", e),
+        });
         form.title = "Редактор стилей".into();
         form.width(820.)
             .submit_label("ОК")
@@ -238,6 +244,21 @@ impl InteractiveCommand for Editor {
         let Ok(axes) = &mut self.axes else {
             return Reply::None;
         };
+        if matches!(
+            e.control_id.as_str(),
+            "fmt_open"
+                | "fmt_copy"
+                | "fmt_select"
+                | "fmt_delete"
+                | "fmt_default"
+                | "fmt_import"
+                | "fmt_export"
+        ) {
+            return match axes.format_action(&e) {
+                Ok(()) => Reply::ReplaceDialog(Box::new(self.dialog(8, &e.current_values))),
+                Err((page, err)) => page_error(page, err),
+            };
+        }
         if e.control_id.starts_with("lead_") {
             return match axes.leader_action(&e) {
                 Ok(Some(r)) => r,

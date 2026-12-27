@@ -32,6 +32,12 @@ impl From<Vector3> for P {
     }
 }
 impl P {
+    pub fn project(self, a: P, b: P) -> P {
+        let v = b - a;
+        let w = self - a;
+        let t = (w.0 * v.0 + w.1 * v.1) / (v.0 * v.0 + v.1 * v.1);
+        a + v * t.clamp(0., 1.)
+    }
     pub fn len(self) -> f64 {
         self.0.hypot(self.1)
     }
@@ -79,6 +85,9 @@ impl Drawing {
         if (b - a).len() > EPS {
             self.shapes.push(Shape::Line(a, b, false))
         }
+    }
+    pub fn cell(&mut self, tag: String, value: String, at: P, h: f64, w: f64) {
+        self.shapes.push(Shape::Label(tag, value, at, h, w, 0.));
     }
     pub fn axis(&mut self, a: P, b: P) {
         self.shapes.push(Shape::Line(a, b, true))

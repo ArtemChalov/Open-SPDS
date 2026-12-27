@@ -59,6 +59,7 @@ fn button((id, label, icon): Item) -> ToolDef {
 }
 pub fn groups() -> Vec<RibbonGroup> {
     use Kind::*;
+    let hatch = glyph!("M2 4H22V20H2Z", "M2 11L9 4M2 18L16 4M7 20L22 5M14 20L22 12");
     let linear = glyph!("M2 12h6m8 0h6", "M8 12l2-6 4 12 2-6");
     let area = (
         "SPDS_BREAK_AREA",
@@ -341,6 +342,52 @@ pub fn groups() -> Vec<RibbonGroup> {
                     ),
                 ))),
             ],
+        },
+        RibbonGroup {
+            title: "Граничные формы",
+            tools: vec![RibbonItem::LargeDropdown {
+                id: "SPDS_BOUNDARY_MENU".into(),
+                label: "Граничная\nштриховка",
+                icon: hatch.clone(),
+                items: vec![
+                    ("SPDS_HATCH", "Граничная штриховка", hatch),
+                    (
+                        "SPDS_WATER",
+                        "Гидроизоляция",
+                        glyph!(
+                            "M2 8H22M2 16H22",
+                            "M4 8V16H9V8H4M15 8V16H20V8H15M6 9V15M8 9V15M17 9V15M19 9V15"
+                        ),
+                    ),
+                    (
+                        "SPDS_GROUND",
+                        "Граница грунта",
+                        glyph!("M2 17H22", "M2 17L10 9M5 17L13 9M8 17L16 9M15 17L22 10"),
+                    ),
+                    (
+                        "SPDS_HEAT",
+                        "Термоизоляция",
+                        glyph!(
+                            "M2 6H22M2 18H22",
+                            "M2 18C6 18 2 6 6 6S6 18 10 18S10 6 14 6S14 18 18 18S18 6 22 6"
+                        ),
+                    ),
+                    (
+                        "SPDS_BAND",
+                        "Штриховая полоса",
+                        glyph!("M2 6H22M2 18H22", "M4 6V18M9 6V18M14 6V18M19 6V18"),
+                    ),
+                    (
+                        "SPDS_BOUNDARY_POLY",
+                        "Из полилинии",
+                        glyph!(
+                            "M2 5H16A5 5 0 0 1 16 15H4",
+                            "M5 2V8M10 2V8M15 2V8M18 10H23M15 12V18M10 12V18M5 12V18"
+                        ),
+                    ),
+                ],
+                default: "SPDS_HATCH",
+            }],
         },
         RibbonGroup {
             title: "Форматы",

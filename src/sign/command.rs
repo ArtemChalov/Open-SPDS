@@ -28,6 +28,7 @@ struct Draw {
     scene: Scene,
     inside: bool,
     on_circle: bool,
+    from_poly: bool,
     simple_cut: bool,
     closed: bool,
     support: Option<Support>,
@@ -42,6 +43,25 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
     } else {
         Sign::fresh(doc, k, cat.current())?
     };
+    let from_poly = cmd == "SPDS_BOUNDARY_POLY";
+    if k == Boundary && old.is_none() {
+        if crate::frame::paper::active(host).is_some() {
+            m.paper = 1.;
+        }
+        if from_poly {
+            m.set("sd", 1)?;
+        }
+        m.set(
+            "ft",
+            match cmd {
+                "SPDS_WATER" => 1,
+                "SPDS_GROUND" => 2,
+                "SPDS_HEAT" => 3,
+                "SPDS_BAND" => 4,
+                _ => 0,
+            },
+        )?;
+    }
     if k == Break && old.is_none() {
         m.set("ir", source::flag(cmd == "SPDS_BREAK_AREA"))?;
         m.set(
@@ -66,13 +86,28 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
     }
     let inside = cmd == "SPDS_ROOM_POINT";
     let on_circle = cmd == "SPDS_HOLE_CIRCLE";
-    let show =
-        Cell::new(old.is_some() || k.views() || matches!(k, Node | Marker | Change | Fragment));
-    let scene = if old.is_none() && (inside || on_circle || matches!(k, Slope | End | Range)) {
+
+    let mut support = None;
+    let scene = if from_poly {
+        let scene = Scene::polylines(host);
+        if let [h] = host.selection().as_slice() {
+            support = scene.by_handle(*h);
+        }
+        scene
+    } else if old.is_none() && (inside || on_circle || matches!(k, Slope | End | Range)) {
         Scene::new(doc, k, inside)
     } else {
         Scene::default()
     };
+    if let Some(s) = &support {
+        m.path = s.path.clone();
+    }
+    let show = Cell::new(
+        old.is_some()
+            || k.views()
+            || matches!(k, Node | Marker | Change | Fragment)
+            || k == Boundary && (!from_poly || support.is_some()),
+    );
     let draw = Draw {
         tab: host.tab_id(),
         m,
@@ -84,9 +119,10 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
         scene,
         inside,
         on_circle,
+        from_poly,
         simple_cut: cmd == "SPDS_SLICE",
-        closed: false,
-        support: None,
+        closed: support.is_some(),
+        support,
         axis: None,
         error: String::new(),
     };
@@ -117,12 +153,18 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
         result
     } else if matches!(
         cmd,
-        "SPDS_SIGN_EDIT" | "SPDS_BREAK_EDIT" | "SPDS_VIEW_EDIT" | "SPDS_SECTION_EDIT"
+        "SPDS_SIGN_EDIT"
+            | "SPDS_BOUNDARY_EDIT"
+            | "SPDS_BREAK_EDIT"
+            | "SPDS_VIEW_EDIT"
+            | "SPDS_SECTION_EDIT"
     ) {
         if let [h] = host.selection().as_slice() {
             let compatible = cmd == "SPDS_SIGN_EDIT"
                 || load(host, *h).is_some_and(|s| {
-                    if cmd == "SPDS_BREAK_EDIT" {
+                    if cmd == "SPDS_BOUNDARY_EDIT" {
+                        s.kind == Boundary
+                    } else if cmd == "SPDS_BREAK_EDIT" {
                         s.kind == Break
                     } else {
                         s.kind.views()
@@ -136,6 +178,9 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
     } else if let Some(k) = match cmd {
         "SPDS_BREAK_AREA" | "SPDS_GAP" | "SPDS_WAVE_GAP" | "SPDS_WAVE" | "SPDS_CYLINDER" => {
             Some(Break)
+        }
+        "SPDS_BOUNDARY_POLY" | "SPDS_WATER" | "SPDS_GROUND" | "SPDS_HEAT" | "SPDS_BAND" => {
+            Some(Boundary)
         }
         "SPDS_SLICE" => Some(Cut),
         "SPDS_SECTION_TITLE" => Some(Caption),
@@ -178,6 +223,15 @@ impl Draw {
         let mut m = self.m.clone();
         let pts = &self.points;
         let path = match m.kind {
+            Boundary if self.closed => {
+                let path = self
+                    .support
+                    .as_ref()
+                    .map(|s| s.path.clone())
+                    .unwrap_or_else(|| Path::new(pts.clone(), false));
+                m.set("sd", boundary::side(&path, p)?)?;
+                path
+            }
             Break => m.break_path(pts, p)?,
             Caption => Path::new(vec![p, p + X * 2.], false),
             View if pts.len() == 1 => {
@@ -259,6 +313,23 @@ impl Draw {
     fn point(&mut self, p: P) -> Result<Step, String> {
         let k = self.m.kind;
         let n = self.points.len();
+        if k == Boundary && !self.closed {
+            if self.from_poly {
+                let (support, _, _) = self
+                    .scene
+                    .pick(p, k, self.tolerance())
+                    .ok_or("Выберите полилинию в текущем пространстве.")?;
+                self.m.path = support.path.clone();
+                self.support = Some(support);
+                self.show.set(true);
+            } else {
+                if self.points.last().is_some_and(|q| (p - *q).len() < EPS) {
+                    return Err("Совпадающие вершины.".into());
+                }
+                self.points.push(p);
+            }
+            return Ok(Step::NeedPoint);
+        }
         if k == Break && (n == 0 || n == 1 && self.m.val("ir") == "False")
             || k == View && n == 0
             || k == Cut && !self.closed && (!self.simple_cut || n == 0)
@@ -337,6 +408,9 @@ impl InteractiveCommand for Draw {
     fn modal_dialog(&self) -> Option<DialogDef> {
         self.show.replace(false).then(|| {
             let mut d = self.m.dialog(&self.cat, &self.fonts);
+            if self.m.kind == Boundary && self.old.is_none() && !self.from_poly {
+                d.disabled.push("sd".into());
+            }
             if self.m.kind == Cut && self.old.is_none() {
                 if self.simple_cut {
                     d.title = "Сечение".into();
@@ -355,9 +429,33 @@ impl InteractiveCommand for Draw {
                 return Reply::UpdateValues(v);
             }
         }
+        if self.m.kind == Boundary && e.control_id == "ft" {
+            // Сохраняем ещё не подтверждённые правки предыдущего вида.
+            // Проверку лимита рисунка оставляем до ОК, чтобы можно было изменить шаг.
+            if let Ok(m) = self.m.draft(&e.current_values, &self.cat, &self.fonts) {
+                self.m = m;
+                self.show.set(true);
+                if let Some(d) = self.modal_dialog() {
+                    return Reply::ReplaceDialog(Box::new(d));
+                }
+            }
+        }
         if e.control_id == "source_style" {
             if let Ok(i) = index(&e.current_values, "source_style") {
                 if let Some(s) = self.cat.styles.get(i) {
+                    if self.m.kind == Boundary {
+                        let mut m = self.m.clone();
+                        if m.assign(s, &self.fonts).is_ok() {
+                            if let Ok(side) = index(&e.current_values, "sd") {
+                                let _ = m.set("sd", side);
+                            }
+                            if let Ok(mut v) = m.restyle(s, &self.fonts) {
+                                v.extend(m.feedback());
+                                self.m = m;
+                                return Reply::UpdateValues(v);
+                            }
+                        }
+                    }
                     if let Ok(mut v) = self.m.restyle(s, &self.fonts) {
                         if self.m.kind == Break {
                             // Геометрия и видимость принадлежат объекту. При смене
@@ -382,7 +480,7 @@ impl InteractiveCommand for Draw {
             }
         }
         if matches!(e.action.as_str(), "change" | "toggle")
-            && matches!(self.m.kind, Room | Hole | Break)
+            && matches!(self.m.kind, Room | Hole | Break | Boundary)
         {
             if let Ok(m) = self.m.parse(&e.current_values, &self.cat, &self.fonts) {
                 return Reply::UpdateValues(m.feedback());
@@ -397,7 +495,7 @@ impl InteractiveCommand for Draw {
         let Ok(m) = self.m.parse(&v, &self.cat, &self.fonts) else {
             return Step::Cancel;
         };
-        if self.old.is_some() || matches!(m.kind, Room | End) {
+        if self.old.is_some() || self.from_poly || matches!(m.kind, Room | End) {
             return self.finish(vec![m]);
         }
         self.m = m;
@@ -406,6 +504,12 @@ impl InteractiveCommand for Draw {
     fn prompt(&self) -> String {
         let n = self.points.len();
         let s = match self.m.kind {
+            Boundary if self.old.is_some() => "Измените параметры граничной формы",
+            Boundary if self.closed => "Укажите сторону граничной формы",
+            Boundary if self.from_poly => "Выберите полилинию",
+            Boundary if n == 0 => "Укажите первую точку контура",
+            Boundary if n == 1 => "Укажите следующую точку контура",
+            Boundary => "Укажите точку или нажмите Enter для выбора стороны",
             Break if self.old.is_some() => "Измените параметры обрыва",
             Break if n == 0 && self.m.area_break() => "Укажите первый угол области",
             Break if n == 0 => "Укажите первую точку линии обрыва",
@@ -482,7 +586,11 @@ impl InteractiveCommand for Draw {
     }
     fn on_enter(&mut self) -> Step {
         match self.m.kind {
-            Cut if !self.simple_cut && !self.closed && self.points.len() >= 2 => {
+            Boundary if !self.closed && !self.from_poly && self.points.len() < 2 => {
+                self.error = "Для контура нужны хотя бы две точки.".into();
+                Step::NeedPoint
+            }
+            Cut | Boundary if !self.simple_cut && !self.closed && self.points.len() >= 2 => {
                 self.closed = true;
                 self.error.clear();
                 Step::NeedPoint
@@ -518,6 +626,7 @@ impl InteractiveCommand for Draw {
     fn on_undo_step(&mut self) -> Option<Step> {
         self.error.clear();
         if self.closed {
+            self.support = None;
             self.closed = false
         } else if self.points.pop().is_none() {
             if self.axis.is_none() && self.m.path.pts.is_empty() {
@@ -561,6 +670,7 @@ fn quadrant_toggle_refreshes_preview_before_submit() {
         scene: Scene::default(),
         inside: false,
         on_circle: false,
+        from_poly: false,
         simple_cut: false,
         closed: false,
         support: None,

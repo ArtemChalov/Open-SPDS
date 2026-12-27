@@ -123,6 +123,14 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
     if matches!(k, Node | Room | Change) || k.views() {
         v.push(("sh", "Малый текст", 0.01, 1000.))
     }
+    if k == Boundary {
+        v.extend(
+            boundary::PARAMS
+                .iter()
+                .map(|&(_, key, name, min, max)| (key, name, min, max)),
+        );
+        return v;
+    }
     let dims: &[(&str, &str)] = match k {
         Cut => &[
             ("oh", "Смещение X"),
@@ -140,7 +148,7 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
             ("oh", "Смещение X"),
             ("ov", "Смещение Y"),
         ],
-        Caption => &[],
+        Caption | Boundary => &[],
         Node => &[("dm", "Диаметр")],
         Slope => &[
             ("as", "Стрелка"),
@@ -230,6 +238,9 @@ impl Editor {
             (&KINDS[..], "sign_")
         };
         Self::group(host, kinds, prefix)
+    }
+    pub(crate) fn boundary(host: &dyn HostApi) -> Self {
+        Self::group(host, &[Boundary], "boundary_")
     }
     pub(crate) fn breaks(host: &dyn HostApi) -> Self {
         Self::group(host, &[Break], "break_")
@@ -330,26 +341,28 @@ impl Editor {
         let mut vs = vec![];
         for (name, label, min, max) in numbers(k) {
             ids.push(name.into());
-            let target = if matches!(
-                name,
-                "oh" | "ov"
-                    | "ho"
-                    | "vo"
-                    | "mr"
-                    | "oa"
-                    | "tr"
-                    | "ml"
-                    | "as"
-                    | "el"
-                    | "al"
-                    | "ao"
-                    | "wa"
-                    | "zh"
-                    | "zl"
-                    | "tn"
-                    | "m1"
-                    | "m2"
-            ) || k == Range
+            let target = if k != Boundary
+                && matches!(
+                    name,
+                    "oh" | "ov"
+                        | "ho"
+                        | "vo"
+                        | "mr"
+                        | "oa"
+                        | "tr"
+                        | "ml"
+                        | "as"
+                        | "el"
+                        | "al"
+                        | "ao"
+                        | "wa"
+                        | "zh"
+                        | "zl"
+                        | "tn"
+                        | "m1"
+                        | "m2"
+                )
+                || k == Range
             {
                 &mut global
             } else {
@@ -394,7 +407,7 @@ impl Editor {
             ("ln", "Слой", &self.layers),
             ("bl", "Слой контура", &self.layers),
         ] {
-            if field(s, name).is_err() {
+            if (k == Boundary && name == "ts") || field(s, name).is_err() {
                 continue;
             }
             let mut list = list.clone();
@@ -430,7 +443,12 @@ impl Editor {
         if p.selected == p.draft.active {
             d.disabled.push(key("default"))
         }
-        d.searchable.extend(["ts", "ln", "bl", "ci"].map(key));
+        d.searchable.extend(
+            ["ts", "ln", "bl", "ci"]
+                .into_iter()
+                .filter(|name| k != Boundary || *name != "ts")
+                .map(key),
+        );
         C::column(vec![
             kind,
             C::row(vec![left, C::column(right)]),
@@ -472,7 +490,7 @@ impl Editor {
             ("ci", if ci == 0 { 256 } else { ci }.to_string()),
         ];
         for name in ["ts", "ln", "bl"] {
-            if field(p.raw(), name).is_err() {
+            if (k == Boundary && name == "ts") || field(p.raw(), name).is_err() {
                 continue;
             }
             let Some(V::Choice { text, .. }) = find(name) else {
@@ -569,6 +587,9 @@ fn sketch(k: Kind, s: &str, fonts: &[Font]) -> Vec<S> {
     let Ok(mut m) = Sign::from_style(k, s, fonts, 1.) else {
         return vec![];
     };
+    if k == Boundary {
+        return m.boundary_samples();
+    }
     let o = P(0., 0.);
     m.path = match k {
         Cut => Path::new(vec![o, X * 20., P(20., 12.), P(44., 12.)], false),

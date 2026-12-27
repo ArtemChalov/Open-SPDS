@@ -27,7 +27,7 @@ pub(super) fn arc(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
         v.push(json!({"kind":"arc","center":c.pt(0.),"radius":r,"start_deg":t.to_degrees(),"end_deg":(t+step).to_degrees()}))
     }
 }
-fn fill(v: &mut Parts, p: &[P]) {
+pub(super) fn fill(v: &mut Parts, p: &[P]) {
     v.push(json!({"kind":"fill","points":p.iter().map(|p|p.pt(0.)).collect::<Vec<_>>()}))
 }
 fn disk(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
@@ -394,6 +394,7 @@ impl Sign {
         let h = self.n(self.kind.height()) * s;
         let p = self.marker().unwrap_or(a);
         match self.kind {
+            Boundary => self.draw_boundary(&mut v),
             Break => {
                 for edge in self.profile().ink {
                     match edge {
@@ -555,16 +556,30 @@ impl Sign {
         g["owner"] = json!(h);
         Some((u64::from_str_radix(h, 16).ok()?, g))
     }
+    pub(crate) fn display_graphics(&self, rev: Option<u64>) -> Option<Value> {
+        let g = self.graphics(rev);
+        (self.kind != Boundary || Self::fits(&g)).then_some(g)
+    }
     pub(super) fn budget(&self) -> Result<(), String> {
         let g = self.graphics(Some(u64::MAX));
-        if g["parts"]
-            .as_array()
-            .is_none_or(|a| a.is_empty() || a.len() > ocs_plugin_api::ops::MAX_GRAPHICS_PARTS)
-            || g.to_string().len() + 80 > ocs_plugin_api::ops::MAX_OP_JSON_BYTES
+        if self.kind == Boundary
+            && g["parts"].as_array().is_some_and(|a| a.is_empty())
+            && self
+                .path
+                .edges()
+                .any(|(a, b, g)| geometry::curvature(a, b, g).is_some())
         {
-            return Err("Превышен объём графики API 106.".into());
+            return Err("Проверьте радиус дуги, ширину полосы и шаг рисунка.".into());
         }
-        Ok(())
+        Self::fits(&g)
+            .then_some(())
+            .ok_or_else(|| "Превышен объём графики API 106.".into())
+    }
+    fn fits(g: &Value) -> bool {
+        g["parts"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.len() <= ocs_plugin_api::ops::MAX_GRAPHICS_PARTS)
+            && g.to_string().len() + 80 <= ocs_plugin_api::ops::MAX_OP_JSON_BYTES
     }
     pub(super) fn wires(&self) -> Vec<PreviewWire> {
         let mut out = vec![];
@@ -687,7 +702,7 @@ impl Sign {
                     xy_plane: true,
                 },
                 drafting_base: Some(
-                    if self.kind == Break
+                    if matches!(self.kind, Break | Boundary)
                         || self.kind.views() && !(self.kind == View && grip_id == 101)
                     {
                         p.pt(0.)
@@ -892,6 +907,26 @@ impl Sign {
         let scale = ((width - 24.) / size.0.max(EPS)).min((height - 20.) / size.1.max(EPS));
         // Sketch поддерживает контуры. Для сплошных четвертей заполняем
         // промежутки между радиусами с шагом менее пикселя на образце.
+        if self.kind == Boundary && self.val("ft") == "1" {
+            // Закрашенные участки гидроизоляции в образце стиля и диалоге.
+            for i in 0..paths.len() {
+                let [a, b, c, d, _] = paths[i].as_slice() else {
+                    continue;
+                };
+                let (a, b, c, d) = (*a, *b, *c, *d);
+                let steps = ((self.n("ww") * self.factor() * scale).ceil() as usize).min(128);
+                for j in 1..steps {
+                    if paths.len() >= ocs_plugin_api::dialog::MAX_SKETCH_ITEMS {
+                        break;
+                    }
+                    let t = j as f64 / steps as f64;
+                    let lerp = |p: [f64; 3], q: [f64; 3]| {
+                        [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, 0.]
+                    };
+                    paths.push(vec![lerp(a, d), lerp(b, c)]);
+                }
+            }
+        }
         if self.kind == Hole {
             let a = self.path.pts[0];
             let r = self.n("dm") * self.factor() * 0.5;

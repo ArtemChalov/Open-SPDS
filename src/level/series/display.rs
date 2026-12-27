@@ -249,12 +249,10 @@ fn owner_graphics(
     } else if let Some(item) = crate::frame::net::graphics(doc, e, rev) {
         Some(item)
     } else if let Some(sign) = crate::sign::read(doc, e) {
-        Some(
-            copies
-                .and_then(|c| c.preview(&sign))
-                .unwrap_or(&sign)
-                .graphics(rev),
-        )
+        copies
+            .and_then(|c| c.preview(&sign))
+            .unwrap_or(&sign)
+            .display_graphics(rev)
     } else if let Some(leader) = crate::leader::read(doc, e) {
         Some(leader.graphics(rev))
     } else if let Some(axis) = crate::axis::read(doc, e) {

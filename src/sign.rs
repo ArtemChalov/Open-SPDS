@@ -15,6 +15,7 @@ use ocs_plugin_api::{
     },
 };
 use std::f64::consts::{PI, TAU};
+mod boundary;
 pub(crate) mod breaks;
 mod command;
 mod draw;
@@ -46,6 +47,7 @@ pub(crate) enum Kind {
     View,
     Caption,
     Break,
+    Boundary,
 }
 use Kind::*;
 const KINDS: [Kind; 9] = [
@@ -53,7 +55,7 @@ const KINDS: [Kind; 9] = [
 ];
 const VIEWS: [Kind; 3] = [Cut, View, Caption];
 fn all_kinds() -> impl Iterator<Item = Kind> {
-    KINDS.into_iter().chain(VIEWS).chain([Break])
+    KINDS.into_iter().chain(VIEWS).chain([Break, Boundary])
 }
 pub(crate) fn by_slot(slot: usize) -> Option<Kind> {
     all_kinds().find(|k| k.slot() == slot)
@@ -63,11 +65,11 @@ impl Kind {
         VIEWS.contains(&self)
     }
     fn slot(self) -> usize {
-        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18, 27][self as usize]
+        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18, 27, 19][self as usize]
     }
     pub(crate) fn code(self) -> &'static str {
         [
-            "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17", "27",
+            "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17", "27", "18",
         ][self as usize]
     }
     fn key(self) -> &'static str {
@@ -94,6 +96,7 @@ impl Kind {
             "spds.net.view",
             "spds.net.viewlable", // В каталоге и у владельца написание различается.
             "spds.net.break",
+            "spds.net.boundingform",
         ][self as usize]
     }
     fn title(self) -> &'static str {
@@ -111,6 +114,7 @@ impl Kind {
             "Вид",
             "Обозначение вида",
             "Обрывы",
+            "Граничные формы",
         ][self as usize]
     }
     fn cmd(self) -> &'static str {
@@ -128,10 +132,12 @@ impl Kind {
             "SPDS_VIEW",
             "SPDS_VIEW_TITLE",
             "SPDS_BREAK",
+            "SPDS_HATCH",
         ][self as usize]
     }
     fn base(self) -> &'static str {
         match self {
+ Boundary=>"tp18|id19|nmГраничные формы|ln*Текущий*|lc1|cm192|ci256|wg6|wl8|wt2|gh4|ga0|gs4.5|bh4|ba0|bs4.5|th10|tr0.2|ts1.5|dh10|ds5|an1|us1|",
  Break=>"tp27|id27|nmОбрывы|ln*Текущий*|lc1|cm192|ci256|wa10|oh3|zl5|zh10|an1|us1",
  Cut=>"tp15|id16|nmСечение/Разрез|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|oh0.9|ov1.5|m110|m28|al10|ao2|tn0.5|ta1|sh2.5|as5|an1|us1|",
  View=>"tp16|id17|nmВид|th3.5|sh2.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|ov0.9|oh1.5|al10|as5|an1|us1|",
@@ -213,6 +219,7 @@ impl Sign {
     }
     fn from_style(k: Kind, style: &str, fonts: &[Font], paper: f64) -> Result<Self, String> {
         let raw=match k{
+ Boundary=>"xd18|si19|vr1|ft0|sd0|bp0|bh4|bs4.5|bf0|wl8|ws6|ww2|gh4|gs4.5|ga0|th10|ts1.5|tr0.2|hh10|hs5|anTrue|us1",
  Break=>"xd27|si27|ft0|fl0|ln5|ht10|hh0|of3|wr10|irFalse|dh10|dv10|sd0|ha1.5707963267949|hl0|anTrue|us1",
  Cut=>"xd15|si16|pr|sm|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|dr5|x10.9|y11.5|x20.9|y21.5|ssTrue|anTrue|us1",
  View=>"xd16|si17|pr|smA|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|x11.5|y10.9|anTrue|us1",
@@ -301,6 +308,11 @@ impl Sign {
                 self.set("sz", number(style, "ms")?)?;
                 self.set("sh", number(style, "sp")?)?
             }
+            Boundary => {
+                for &(key, attr, _, _, _) in boundary::PARAMS {
+                    self.set(key, number(style, attr)?)?;
+                }
+            }
             Break => {
                 for (key, attr) in breaks::DIMENSIONS {
                     self.set(key, number(style, attr)?)?;
@@ -372,7 +384,7 @@ impl Sign {
                 .enumerate()
                 .map(|(i, p)| [p.0, p.1, self.path.bulge(i), 0., 0.])
                 .collect(),
-            closed: self.kind == Room,
+            closed: self.path.closed,
             elevation: 0.,
             normal: [0., 0., 1.],
         }
@@ -381,6 +393,10 @@ impl Sign {
         data_record(self.kind.key(), 1, RecordValue::Text(self.raw.clone()))
     }
     fn check(&self) -> Result<(), String> {
+        self.validate_geometry()?;
+        self.budget()
+    }
+    fn validate_geometry(&self) -> Result<(), String> {
         self.validate_fields()?;
         let pts = &self.path.pts;
         if !self.path.valid()
@@ -394,6 +410,7 @@ impl Sign {
                         || self.marker().is_err()
                         || self.n("ms") <= 0.
                 }
+                Boundary => false,
                 Break => pts.len() != 2 || !self.valid_break(),
                 Range => pts.len() != 3,
                 End | Cut => self.path.closed,
@@ -402,7 +419,7 @@ impl Sign {
         {
             return Err(BAD.into());
         }
-        self.budget()
+        Ok(())
     }
 }
 pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
@@ -436,6 +453,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
     if field(raw, "xd").ok()? != k.code()
         || match k {
             Room | Slope => field(raw, "vr").ok()? != "2",
+            Boundary => field(raw, "vr").ok()? != "1",
             Fragment => field(raw, "vr").ok()? != "0",
             _ => raw.split('|').any(|p| p.starts_with("vr")),
         }
@@ -458,8 +476,8 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
         fonts[0].clone()
     };
     let path = Path::from_entity(e)?;
-    if path.closed != (k == Room)
-        || !matches!(k, Room | End) && path.bulges.iter().any(|b| *b != 0.)
+    if k != Boundary && path.closed != (k == Room)
+        || !matches!(k, Room | End | Boundary) && path.bulges.iter().any(|b| *b != 0.)
     {
         return None;
     }
@@ -470,9 +488,23 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
         raw: raw.into(),
         style,
         font,
-        paper: 1. / doc.header.annotation_scale_value,
+        paper: if k == Boundary
+            && doc.block_records.iter().any(|b| {
+                b.handle == common.owner_handle
+                    && b.name.to_ascii_lowercase().starts_with("*paper_space")
+            }) {
+            1.
+        } else {
+            1. / doc.header.annotation_scale_value
+        },
     };
-    m.check().ok()?;
+    // Даже для слишком плотного рисунка оставляем доступ к параметрам:
+    // можно увеличить шаг, не заменяя владельца и его неизвестные поля.
+    if k == Boundary {
+        m.validate_geometry().ok()?;
+    } else {
+        m.check().ok()?;
+    }
     Some(m)
 }
 pub(crate) fn load(host: &dyn HostApi, h: Handle) -> Option<Sign> {
@@ -529,7 +561,7 @@ fn creation_records(doc: &CadDocument, cat: &Catalog, available: usize) -> Vec<D
     if records.len() < available {
         records.extend(cat.missing_defaults());
     }
-    if cat.slot == Break.slot() {
+    if cat.slot == Break.slot() || cat.slot == Boundary.slot() {
         return records;
     }
     // Для предельной серии позиций приоритет имеет используемый стиль.
@@ -570,7 +602,13 @@ fn create(
         if geometry::Support::new(e).as_ref() != Some(&s) {
             return Err(STALE.into());
         }
-        if matches!(k, Hole | End) {
+        if k == Boundary
+            && (!matches!(e, E::LwPolyline(_))
+                || !crate::frame::paper::current(host).any(|e| e.common().handle == h))
+        {
+            return Err(STALE.into());
+        }
+        if matches!(k, Hole | End | Boundary) {
             layer = e.common().layer.clone();
             if e.common().xdictionary_handle.is_some()
                 || !e.common().extended_data.records().is_empty()

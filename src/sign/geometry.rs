@@ -289,6 +289,26 @@ impl Scene {
         }
         s
     }
+    pub fn polylines(host: &dyn HostApi) -> Self {
+        let doc = host.document();
+        let objects = crate::frame::paper::current(host)
+            .filter(|e| {
+                matches!(e, E::LwPolyline(_))
+                    && doc
+                        .layers
+                        .get(&e.common().layer)
+                        .is_some_and(|l| l.is_visible() && !l.is_locked())
+            })
+            .filter_map(Support::new)
+            .collect();
+        Self {
+            objects,
+            ..Default::default()
+        }
+    }
+    pub fn by_handle(&self, h: Handle) -> Option<Support> {
+        self.objects.iter().find(|s| s.handle == h).cloned()
+    }
     pub fn room(&self, q: P) -> Option<Path> {
         self.rooms
             .iter()

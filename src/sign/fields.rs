@@ -149,6 +149,16 @@ fn fields(k: Kind) -> Vec<Spec> {
             ("ms", "Масштаб измерений", Num(0.000001, 1e12)),
             ("ph2", "Высота малого текста", size),
         ],
+        Boundary => {
+            let mut rows = vec![
+                ("ft", "Граничная форма", List(boundary::TYPES, 0)),
+                ("sd", "Сторона", List(&["Вправо", "Влево"], 0)),
+            ];
+            for &(id, _, label, min, max) in boundary::PARAMS {
+                rows.push((id, label, Num(min, max)));
+            }
+            rows
+        }
         Break => vec![
             ("ir", "Область обрыва", Bool),
             (
@@ -190,6 +200,13 @@ fn fields(k: Kind) -> Vec<Spec> {
 }
 impl Sign {
     fn editable_field(&self, key: &str) -> bool {
+        if self.kind == Boundary {
+            // В записи остаются все пять наборов, в палитре только активный.
+            return boundary::PARAMS
+                .iter()
+                .position(|p| p.0 == key)
+                .is_none_or(|i| i / 3 == self.n("ft") as usize);
+        }
         if self.kind != Break {
             return true;
         }
@@ -292,6 +309,7 @@ impl Sign {
                 V::Text(format!("Общая площадь  {}", self.area_label())),
             )]
             .into(),
+            Boundary => [("boundary_view".into(), V::Sketch(self.boundary_preview()))].into(),
             Break if self.path.valid() => {
                 [("break_view".into(), V::Sketch(self.sketch(460., 120.)))].into()
             }
@@ -383,6 +401,14 @@ impl Sign {
                 align_h: None,
             })
         }
+        if self.kind == Boundary {
+            add(C::Sketch {
+                id: "boundary_view".into(),
+                width: 460.,
+                height: 110.,
+                items: self.boundary_preview(),
+            })
+        }
         if self.kind == Break && self.path.valid() {
             add(C::Sketch {
                 id: "break_view".into(),
@@ -421,13 +447,20 @@ impl Sign {
         Ok(values)
     }
     pub(super) fn parse(&self, v: &Values, cat: &Catalog, fonts: &[Font]) -> Result<Self, String> {
+        let m = self.draft(v, cat, fonts)?;
+        if !m.path.pts.is_empty() {
+            m.check()?
+        }
+        Ok(m)
+    }
+    pub(super) fn draft(&self, v: &Values, cat: &Catalog, fonts: &[Font]) -> Result<Self, String> {
         let mut m = self.clone();
         m.assign(
             cat.styles.get(index(v, "source_style")?).ok_or(STALE)?,
             fonts,
         )?;
         for (key, _, t) in fields(self.kind) {
-            if m.editable_field(key) {
+            if self.editable_field(key) {
                 m.change(key, t, v.get(key).ok_or(BAD)?)?
             }
         }
@@ -435,9 +468,6 @@ impl Sign {
             m.font = fonts.get(index(v, "view_font")?).ok_or(STALE)?.clone();
         }
         m.validate_fields()?;
-        if !m.path.pts.is_empty() {
-            m.check()?
-        }
         Ok(m)
     }
 }

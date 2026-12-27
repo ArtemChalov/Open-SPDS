@@ -140,8 +140,7 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
                 assert a.insert.isclose(a.align_point, abs_tol=1e-6, rel_tol=0), a.tag
                 reset.append(a.tag)
         print(name, "Пустые поля без отступа после обычной записи", reset, flush=True)
-        if os.getenv("SPDS_STRICT_SAVE") == "1":
-            assert not reset, (name, reset)
+        assert not reset, (name, reset)
         sheet = inspect(both_pages,name,w,h)
         assert not sheet.dxf_layout.dxf.current_style_sheet
         empty = [a.dxf for b in sheet.query("INSERT") for a in b.attribs

@@ -26,7 +26,7 @@ static MANIFEST: PluginManifest = PluginManifest {
     id: "local.spds",
     name: "Open SPDS",
     version: env!("CARGO_PKG_VERSION"),
-    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, граничные формы, форматы, таблицы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
+    description: "Прямые и дуговые оси, массивы осей, выноски, отметки уровня, обозначения, виды, разрезы, обрывы, соединения, граничные формы, форматы, таблицы, редактор стилей и штатные команды черчения и изменения Open CAD Studio",
     api_version: ApiVersion::CURRENT,
     ribbon_order: 160,
     command_prefixes: &["SPDS_"],
@@ -205,7 +205,7 @@ fn release_ribbon_has_only_tested_commands() {
     }
     assert_eq!(native.len(), 82);
     assert!(native.iter().all(|id| !id.starts_with("SPDS_")));
-    assert_eq!(groups.len(), 9);
+    assert_eq!(groups.len(), 10);
     // Порядок команд сам по себе не проверяет компактность панели.
     let [RibbonItem::LargeDropdown { items, default, .. }, RibbonItem::Tool(plan)] =
         groups[2].tools.as_slice()
@@ -281,6 +281,30 @@ fn release_ribbon_has_only_tested_commands() {
             ],
         ),
         (
+            "Соединения",
+            vec![
+                "SPDS_WELD",
+                "SPDS_WELD_POLY",
+                "SPDS_WELD_LEG",
+                "SPDS_WELD_RODS",
+                "SPDS_WELD_ROD_PLATE",
+                "SPDS_WELD_LAP",
+                "SPDS_WELD_BUTT",
+                "SPDS_WELD_BUTT_DOUBLE",
+                "SPDS_WELD_BUTT_V",
+                "SPDS_WELD_BUTT_X",
+                "SPDS_WELD_TEE",
+                "SPDS_WELD_CORNER",
+                "SPDS_WELD_BEVEL",
+                "SPDS_JOINT_WELD",
+                "SPDS_JOINT_SOLDER",
+                "SPDS_JOINT_GLUE",
+                "SPDS_JOINT_STITCH",
+                "SPDS_JOINT_STAPLE",
+                "SPDS_JOINT_ANGLE",
+            ],
+        ),
+        (
             "Граничные формы",
             vec![
                 "SPDS_HATCH",
@@ -333,7 +357,7 @@ fn release_ribbon_has_only_tested_commands() {
 
 #[test]
 fn release_manifest_matches_binary() {
-    assert_eq!(MANIFEST.api_version.major, 106);
+    assert_eq!(MANIFEST.api_version.major, 107);
     assert_eq!(ApiVersion::CURRENT.major, MANIFEST.api_version.major);
     let manifest = include_str!("../plugin.toml");
     for expected in [

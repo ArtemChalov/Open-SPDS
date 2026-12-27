@@ -18,9 +18,12 @@ use std::f64::consts::{PI, TAU};
 mod boundary;
 pub(crate) mod breaks;
 mod command;
+mod connections;
 mod draw;
 mod fields;
 mod geometry;
+mod scales;
+pub(crate) use scales::ViewScales;
 pub(crate) mod native;
 pub(crate) mod styles;
 #[cfg(test)]
@@ -48,14 +51,23 @@ pub(crate) enum Kind {
     Caption,
     Break,
     Boundary,
+    Weld,
+    Leg,
+    Assembly,
+    Joint,
 }
+const CONNECTIONS: [Kind; 4] = [Kind::Weld, Kind::Leg, Kind::Assembly, Kind::Joint];
 use Kind::*;
 const KINDS: [Kind; 9] = [
     Node, Slope, End, Fragment, Change, Marker, Range, Room, Hole,
 ];
 const VIEWS: [Kind; 3] = [Cut, View, Caption];
 fn all_kinds() -> impl Iterator<Item = Kind> {
-    KINDS.into_iter().chain(VIEWS).chain([Break, Boundary])
+    KINDS
+        .into_iter()
+        .chain(VIEWS)
+        .chain([Break, Boundary])
+        .chain(CONNECTIONS)
 }
 pub(crate) fn by_slot(slot: usize) -> Option<Kind> {
     all_kinds().find(|k| k.slot() == slot)
@@ -65,11 +77,14 @@ impl Kind {
         VIEWS.contains(&self)
     }
     fn slot(self) -> usize {
-        [13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18, 27, 19][self as usize]
+        [
+            13, 14, 33, 28, 32, 30, 31, 29, 15, 16, 17, 18, 27, 19, 23, 24, 25, 26,
+        ][self as usize]
     }
     pub(crate) fn code(self) -> &'static str {
         [
             "12", "13", "28", "30", "31", "32", "35", "29", "14", "15", "16", "17", "27", "18",
+            "23", "24", "25", "26",
         ][self as usize]
     }
     fn key(self) -> &'static str {
@@ -97,6 +112,10 @@ impl Kind {
             "spds.net.viewlable", // В каталоге и у владельца написание различается.
             "spds.net.break",
             "spds.net.boundingform",
+            "spds.net.weldjoint",
+            "spds.net.weldleg",
+            "spds.net.weldassembly",
+            "spds.net.deadjoint",
         ][self as usize]
     }
     fn title(self) -> &'static str {
@@ -115,6 +134,10 @@ impl Kind {
             "Обозначение вида",
             "Обрывы",
             "Граничные формы",
+            "Сварной шов",
+            "Сварной катет",
+            "Сварное соединение",
+            "Неразъёмное соединение",
         ][self as usize]
     }
     fn cmd(self) -> &'static str {
@@ -133,10 +156,18 @@ impl Kind {
             "SPDS_VIEW_TITLE",
             "SPDS_BREAK",
             "SPDS_HATCH",
+            "SPDS_WELD",
+            "SPDS_WELD_LEG",
+            "SPDS_WELD_RODS",
+            "SPDS_JOINT_WELD",
         ][self as usize]
     }
     fn base(self) -> &'static str {
         match self {
+ Weld=>"tp23|id23|nmСварной шов|ln*Текущий*|cm192|ci256|lc1|hc2|hr2|gl3|sl4|bs9|as5|sd3|hb2|hg2|wt0|sc4.5|sr2|ss2.5|an1|us1|",
+ Leg=>"tp24|id24|nmСварной катет|ln*Текущий*|cm192|ci256|lc1|cl5|us1|",
+ Assembly=>"tp25|id25|nmСварное соединение|ln*Текущий*|cm192|ci256|lc1|us0|",
+ Joint=>"tp26|id26|nmНеразъемное соединение|ln*Текущий*|cm192|ci256|lc1|tsGOST-2.304_Type-B|th3.5|ov0.9|oh1.5|sh2.5|bf0|bb0|gtГОСТ 2.313-82|cw0|sz0|cc|mj0|jn1|sm|jc|cs|az3|at1|js|jz|wt|an1|us1|",
  Boundary=>"tp18|id19|nmГраничные формы|ln*Текущий*|lc1|cm192|ci256|wg6|wl8|wt2|gh4|ga0|gs4.5|bh4|ba0|bs4.5|th10|tr0.2|ts1.5|dh10|ds5|an1|us1|",
  Break=>"tp27|id27|nmОбрывы|ln*Текущий*|lc1|cm192|ci256|wa10|oh3|zl5|zh10|an1|us1",
  Cut=>"tp15|id16|nmСечение/Разрез|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|oh0.9|ov1.5|m110|m28|al10|ao2|tn0.5|ta1|sh2.5|as5|an1|us1|",
@@ -159,7 +190,7 @@ impl Kind {
     fn font_keys(self) -> &'static [&'static str] {
         match self {
             Cut | View | Caption => &["ts1", "ts2"],
-            Node => &["tps1", "tps2"],
+            Joint | Node => &["tps1", "tps2"],
             Change | Room => &["ps1", "ps2"],
             Slope | Marker | Fragment => &["tps"],
             _ => &[],
@@ -168,7 +199,7 @@ impl Kind {
     fn height(self) -> &'static str {
         match self {
             Cut | View | Caption => "th1",
-            Node => "tph1",
+            Joint | Node => "tph1",
             Room | Change => "ph1",
             _ => "tph",
         }
@@ -202,6 +233,9 @@ impl Sign {
         Ok(())
     }
     fn factor(&self) -> f64 {
+        if self.kind == Assembly {
+            return 1.;
+        }
         self.n("us")
             * if self.val("an") == "True" {
                 self.paper
@@ -219,6 +253,10 @@ impl Sign {
     }
     fn from_style(k: Kind, style: &str, fonts: &[Font], paper: f64) -> Result<Self, String> {
         let raw=match k{
+ Weld=>"xd23|si23|tp0|sh2|ss2|sl3|bl9|al5|st3|ch2|cs2.5|bh2|bs2|bj2|bg4.5|sd1|anTrue|us1",
+ Leg=>"xd24|vr2|si24|cl5|us1",
+ Assembly=>"xd25|si25|tp0|sl1|sr0|op0|bv0|cr0|c1r10|c2r20|c1x10|c1y10|c2x20|c2y20|p1x20|p1y20|p1x20|p1y20|p2x20|p2y20|p2x20|p2y20|wt0",
+ Joint=>"xd26|si26|ot0|exTrue|cn|nm1|ct|clFalse|mnFalse|gsГОСТ 2.313-82|ds|wm|ls|js|jk0|st|se0|sn0|at1|as3|r10|r2|r30|r4|tph13.5|tps10|tpr10|tph22.5|tps20|tpr20|anTrue|us1",
  Boundary=>"xd18|si19|vr1|ft0|sd0|bp0|bh4|bs4.5|bf0|wl8|ws6|ww2|gh4|gs4.5|ga0|th10|ts1.5|tr0.2|hh10|hs5|anTrue|us1",
  Break=>"xd27|si27|ft0|fl0|ln5|ht10|hh0|of3|wr10|irFalse|dh10|dv10|sd0|ha1.5707963267949|hl0|anTrue|us1",
  Cut=>"xd15|si16|pr|sm|sh|th13.5|ts10|tr10|th22.5|ts20|tr20|dr5|x10.9|y11.5|x20.9|y21.5|ssTrue|anTrue|us1",
@@ -252,8 +290,12 @@ impl Sign {
         }
         let k = self.kind;
         self.set("si", catalog::id(style))?;
-        self.set("an", source::flag(field(style, "an")? == "1"))?;
-        self.set("us", number(style, "us")?)?;
+        if !matches!(k, Leg | Assembly) {
+            self.set("an", source::flag(field(style, "an")? == "1"))?;
+        }
+        if k != Assembly {
+            self.set("us", number(style, "us")?)?;
+        }
         if !k.font_keys().is_empty() {
             let name = field(style, "ts")?;
             self.font = fonts
@@ -289,6 +331,15 @@ impl Sign {
                     self.set(y, number(style, "ov")?)?;
                 }
             }
+            Weld => {
+                for &(key, attr, _) in connections::DIMS {
+                    self.set(key, number(style, attr)?)?;
+                }
+                self.set("bj", number(style, "sr")?)?;
+                self.set("tp", number(style, "wt")?)?;
+            }
+            Leg => self.set("cl", number(style, "cl")?)?,
+            Joint => self.joint_style(style)?,
             Node => self.set("tph2", number(style, "sh")?)?,
             Change => {
                 self.set("ph2", number(style, "sh")?)?;
@@ -356,6 +407,13 @@ impl Sign {
     }
     fn resize(&mut self) {
         let k = self.kind;
+        if k == Leg && self.path.pts.len() == 4 {
+            let a = self.path.pts[0];
+            let length = self.n("cl") * self.factor();
+            for p in &mut self.path.pts[1..3] {
+                *p = a + (*p - a).unit() * length;
+            }
+        }
         if self.path.pts.len() >= 2 && (k.circle() || k == Node) {
             let a = self.path.pts[0];
             let v = self.path.pts[1] - a;
@@ -402,7 +460,7 @@ impl Sign {
         if !self.path.valid()
             || self.marker().is_err()
             || !(1e-8..1e10).contains(&self.factor())
-            || flag(&self.raw, "an").is_err()
+            || !matches!(self.kind, Leg | Assembly) && flag(&self.raw, "an").is_err()
             || match self.kind {
                 Room => {
                     !self.path.closed
@@ -410,7 +468,9 @@ impl Sign {
                         || self.marker().is_err()
                         || self.n("ms") <= 0.
                 }
-                Boundary => false,
+                Boundary | Weld => false,
+                Leg => pts.len() != 4 || (pts[0] - pts[3]).len() > EPS || self.path.area() < EPS,
+                Assembly => !self.valid_assembly(),
                 Break => pts.len() != 2 || !self.valid_break(),
                 Range => pts.len() != 3,
                 End | Cut => self.path.closed,
@@ -452,7 +512,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
     let raw = record(o)?;
     if field(raw, "xd").ok()? != k.code()
         || match k {
-            Room | Slope => field(raw, "vr").ok()? != "2",
+            Leg | Room | Slope => field(raw, "vr").ok()? != "2",
             Boundary => field(raw, "vr").ok()? != "1",
             Fragment => field(raw, "vr").ok()? != "0",
             _ => raw.split('|').any(|p| p.starts_with("vr")),
@@ -476,8 +536,9 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
         fonts[0].clone()
     };
     let path = Path::from_entity(e)?;
-    if k != Boundary && path.closed != (k == Room)
-        || !matches!(k, Room | End | Boundary) && path.bulges.iter().any(|b| *b != 0.)
+    if !matches!(k, Boundary | Weld) && path.closed != (k == Room)
+        || !matches!(k, Room | End | Boundary | Weld | Assembly)
+            && path.bulges.iter().any(|b| *b != 0.)
     {
         return None;
     }
@@ -488,7 +549,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
         raw: raw.into(),
         style,
         font,
-        paper: if k == Boundary
+        paper: if matches!(k, Boundary | Weld | Joint)
             && doc.block_records.iter().any(|b| {
                 b.handle == common.owner_handle
                     && b.name.to_ascii_lowercase().starts_with("*paper_space")
@@ -500,7 +561,7 @@ pub(crate) fn read(doc: &CadDocument, e: &E) -> Option<Sign> {
     };
     // Даже для слишком плотного рисунка оставляем доступ к параметрам:
     // можно увеличить шаг, не заменяя владельца и его неизвестные поля.
-    if k == Boundary {
+    if matches!(k, Boundary | Weld) {
         m.validate_geometry().ok()?;
     } else {
         m.check().ok()?;
@@ -567,6 +628,8 @@ fn creation_records(doc: &CadDocument, cat: &Catalog, available: usize) -> Vec<D
     // Для предельной серии позиций приоритет имеет используемый стиль.
     for k in if VIEWS.iter().any(|k| k.slot() == cat.slot) {
         &VIEWS[..]
+    } else if CONNECTIONS.iter().any(|k| k.slot() == cat.slot) {
+        &CONNECTIONS[..]
     } else {
         &KINDS[..]
     } {
@@ -602,13 +665,13 @@ fn create(
         if geometry::Support::new(e).as_ref() != Some(&s) {
             return Err(STALE.into());
         }
-        if k == Boundary
+        if matches!(k, Boundary | Weld)
             && (!matches!(e, E::LwPolyline(_))
                 || !crate::frame::paper::current(host).any(|e| e.common().handle == h))
         {
             return Err(STALE.into());
         }
-        if matches!(k, Hole | End | Boundary) {
+        if matches!(k, Hole | End | Boundary | Weld) {
             layer = e.common().layer.clone();
             if e.common().xdictionary_handle.is_some()
                 || !e.common().extended_data.records().is_empty()
@@ -755,6 +818,19 @@ impl AnchorHistory {
     }
 }
 
+impl Sign {
+    fn has_world_points(&self) -> bool {
+        self.kind == Slope || self.kind == Assembly && self.val("tp") == "1"
+    }
+    fn transform_record(&mut self, map: impl Fn(P) -> P) -> Result<(), String> {
+        if self.kind == Assembly {
+            self.transform_rod_plate(map)
+        } else {
+            self.place(map(self.marker()?))
+        }
+    }
+}
+
 impl Anchors {
     pub(crate) fn restore(&mut self, matrices: &native::Changes) {
         for sign in &mut self.0 {
@@ -767,7 +843,8 @@ impl Anchors {
     }
 
     pub(crate) fn collect(&mut self, doc: &CadDocument, e: &E) {
-        if let Some(m) = read(doc, e).filter(|m| matches!(m.kind, Slope | Fragment | Room | Range))
+        if let Some(m) = read(doc, e)
+            .filter(|m| m.has_world_points() || matches!(m.kind, Fragment | Room | Range))
         {
             self.0.push(m)
         }
@@ -778,7 +855,7 @@ impl Anchors {
     pub(crate) fn needs_copy(&self, ids: &[Handle]) -> bool {
         self.0
             .iter()
-            .any(|m| m.kind == Slope && ids.contains(&m.handle))
+            .any(|m| m.has_world_points() && ids.contains(&m.handle))
     }
     pub(crate) fn transformed(
         &self,
@@ -790,12 +867,12 @@ impl Anchors {
         let mut edits = vec![];
         for &h in handles {
             let Some(now) = load(host, h) else { continue };
-            // Уклон хранит координаты марки в системе модели. Для обычной
-            // копии запись ещё содержит точку источника, вершины уже новые.
-            if now.kind == Slope {
+            // Уклон и стержень на пластине хранят точки в системе модели.
+            // У копии запись ещё от источника, а вершины уже новые.
+            if now.has_world_points() {
                 if let Some(matrix) = transforms.get(&h.value()) {
                     let mut next = now.clone();
-                    next.place(native::apply(matrix, now.marker()?))?;
+                    next.transform_record(|p| native::apply(matrix, p))?;
                     if now != next {
                         edits.push((now, next));
                     }
@@ -804,7 +881,7 @@ impl Anchors {
             }
             let mut candidates = self.0.iter().filter(|old| {
                 let source = if copy {
-                    old.kind == Slope && !handles.contains(&old.handle)
+                    old.has_world_points() && !handles.contains(&old.handle)
                 } else {
                     old.handle == h
                 };
@@ -833,11 +910,11 @@ impl Anchors {
             {
                 continue;
             }
-            if old.kind != Slope && (u - v).len() < EPS {
+            if !old.has_world_points() && (u - v).len() < EPS {
                 continue;
             }
             let mut next = now.clone();
-            next.place(transform(old.marker()?))?;
+            next.transform_record(transform)?;
             if old.kind == Range {
                 next.set("dr", (old.n("dr") + v.ang() - u.ang()).rem_euclid(TAU))?;
             }

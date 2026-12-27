@@ -60,7 +60,7 @@ def check(proc, tmp):
     action("ribbon_tab", "local.spds")
     tabs = {t["tab"]: panels(t) for t in tips()["all"]}
     native, spds = tabs["draw"], tabs["local.spds"]
-    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Граничные формы", "Форматы", "Стили"], list(spds)
+    assert list(spds) == ["Draw", "Modify", "Оси", "Выноски", "Отметки уровня", "Обозначения", "Виды, разрезы", "Обрывы", "Соединения", "Граничные формы", "Форматы", "Стили"], list(spds)
     assert list(map(entries, spds["Оси"])) == [["SPDS_AXIS","SPDS_ARC_AXIS"],["SPDS_GRID"],["SPDS_POLAR_GRID"]]
     leaders = ["SPDS_POSITION", "SPDS_LEADER", "SPDS_LINEAR_MARK", "SPDS_DETAIL_LEADER",
                "SPDS_COMB", "SPDS_CHAIN", "SPDS_CUT_LEADER"]
@@ -80,6 +80,11 @@ def check(proc, tmp):
     assert list(map(entries, spds["Обрывы"])) == [
         ["SPDS_BREAK"], ["SPDS_BREAK_AREA", "SPDS_GAP", "SPDS_BREAK"],
         ["SPDS_WAVE_GAP", "SPDS_WAVE"], ["SPDS_CYLINDER"]]
+    assert list(map(entries, spds["Соединения"])) == [
+        ["SPDS_WELD","SPDS_WELD_POLY"],
+        ["SPDS_WELD_LEG"],
+        ["SPDS_WELD_RODS","SPDS_WELD_ROD_PLATE","SPDS_WELD_LAP","SPDS_WELD_BUTT","SPDS_WELD_BUTT_DOUBLE","SPDS_WELD_BUTT_V","SPDS_WELD_BUTT_X","SPDS_WELD_TEE","SPDS_WELD_CORNER","SPDS_WELD_BEVEL"],
+        ["SPDS_JOINT_WELD","SPDS_JOINT_SOLDER","SPDS_JOINT_GLUE","SPDS_JOINT_STITCH","SPDS_JOINT_STAPLE","SPDS_JOINT_ANGLE"]]
     assert list(map(entries, spds["Граничные формы"])) == [["SPDS_HATCH","SPDS_WATER","SPDS_GROUND","SPDS_HEAT","SPDS_BAND","SPDS_BOUNDARY_POLY"]]
     assert list(map(entries, spds["Форматы"])) == [
         ["SPDS_STAMP","SPDS_STAMP_NEW","SPDS_SCHEDULE"], ["SPDS_TABLE_COLLECT"],
@@ -179,8 +184,8 @@ def check(proc, tmp):
     assert dialog["title"] == "Редактор стилей"
     tabs = dialog["rows"][0]["controls"][0]["Tabs"]
     assert tabs["labels"] == ["Стили осей", "Стиль отметок",
-                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения", "Виды, разрезы", "Обрывы", "Форматы", "Граничные формы"]
-    assert len(tabs["pages"]) == 10
+                              "Массив координационных осей", "Массив полярных осей", "Выноски", "Обозначения", "Виды, разрезы", "Обрывы", "Форматы", "Граничные формы", "Соединения"]
+    assert len(tabs["pages"]) == 11
     action("plugin_dialog", "cancel")
     check_tab()
     print("Native tools, axis, four level commands, shared style editor OK")
@@ -302,8 +307,8 @@ def all_commands(proc, tmp):
                 count += 1
                 seen.add(target)
                 print("RIBBON", panel, button["target"], target, "OK", flush=True)
-    assert len(seen) == 134 and count == 136
-    print("136 ribbon entries, 134 distinct commands OK")
+    assert len(seen) == 153 and count == 155
+    print("155 ribbon entries, 153 distinct commands OK")
 
 
 if __name__ == "__main__":

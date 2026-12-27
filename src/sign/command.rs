@@ -33,6 +33,7 @@ struct Draw {
     closed: bool,
     support: Option<Support>,
     axis: Option<(P, P)>,
+    parts: Vec<connections::Pick>,
     error: String,
 }
 fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Result<(), String> {
@@ -43,7 +44,13 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
     } else {
         Sign::fresh(doc, k, cat.current())?
     };
-    let from_poly = cmd == "SPDS_BOUNDARY_POLY";
+    let from_poly = matches!(cmd, "SPDS_BOUNDARY_POLY" | "SPDS_WELD_POLY");
+    if old.is_none() && CONNECTIONS.contains(&k) {
+        if crate::frame::paper::active(host).is_some() {
+            m.paper = 1.;
+        }
+        m.connection_type(cmd)?;
+    }
     if k == Boundary && old.is_none() {
         if crate::frame::paper::active(host).is_some() {
             m.paper = 1.;
@@ -94,6 +101,8 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
             support = scene.by_handle(*h);
         }
         scene
+    } else if old.is_none() && matches!(k, Leg | Assembly) {
+        Scene::parts(host, k)
     } else if old.is_none() && (inside || on_circle || matches!(k, Slope | End | Range)) {
         Scene::new(doc, k, inside)
     } else {
@@ -106,7 +115,8 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
         old.is_some()
             || k.views()
             || matches!(k, Node | Marker | Change | Fragment)
-            || k == Boundary && (!from_poly || support.is_some()),
+            || k == Joint
+            || matches!(k, Boundary | Weld) && (!from_poly || support.is_some()),
     );
     let draw = Draw {
         tab: host.tab_id(),
@@ -124,6 +134,7 @@ fn start(host: &mut dyn HostApi, k: Kind, old: Option<Sign>, cmd: &str) -> Resul
         closed: support.is_some(),
         support,
         axis: None,
+        parts: vec![],
         error: String::new(),
     };
     host.start_interactive(Box::new(draw));
@@ -154,6 +165,7 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
     } else if matches!(
         cmd,
         "SPDS_SIGN_EDIT"
+            | "SPDS_CONNECTION_EDIT"
             | "SPDS_BOUNDARY_EDIT"
             | "SPDS_BREAK_EDIT"
             | "SPDS_VIEW_EDIT"
@@ -162,7 +174,9 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
         if let [h] = host.selection().as_slice() {
             let compatible = cmd == "SPDS_SIGN_EDIT"
                 || load(host, *h).is_some_and(|s| {
-                    if cmd == "SPDS_BOUNDARY_EDIT" {
+                    if cmd == "SPDS_CONNECTION_EDIT" {
+                        CONNECTIONS.contains(&s.kind)
+                    } else if cmd == "SPDS_BOUNDARY_EDIT" {
                         s.kind == Boundary
                     } else if cmd == "SPDS_BREAK_EDIT" {
                         s.kind == Break
@@ -182,6 +196,9 @@ pub(crate) fn dispatch(host: &mut dyn HostApi, cmd: &str) -> bool {
         "SPDS_BOUNDARY_POLY" | "SPDS_WATER" | "SPDS_GROUND" | "SPDS_HEAT" | "SPDS_BAND" => {
             Some(Boundary)
         }
+        "SPDS_WELD_POLY" => Some(Weld),
+        _ if connections::ASSEMBLIES.contains(&cmd) => Some(Assembly),
+        _ if connections::JOINTS.contains(&cmd) => Some(Joint),
         "SPDS_SLICE" => Some(Cut),
         "SPDS_SECTION_TITLE" => Some(Caption),
         "SPDS_ROOM_POINT" => Some(Room),
@@ -223,6 +240,13 @@ impl Draw {
         let mut m = self.m.clone();
         let pts = &self.points;
         let path = match m.kind {
+            Weld if !pts.is_empty() => {
+                let mut path = pts.clone();
+                path.push(p);
+                Path::new(path, false)
+            }
+            Joint if pts.len() == 1 => Path::new(vec![pts[0], p], false),
+            Assembly if self.parts.len() == 2 => return m.join(&self.parts, p),
             Boundary if self.closed => {
                 let path = self
                     .support
@@ -313,7 +337,40 @@ impl Draw {
     fn point(&mut self, p: P) -> Result<Step, String> {
         let k = self.m.kind;
         let n = self.points.len();
-        if k == Boundary && !self.closed {
+        if matches!(k, Leg | Assembly) && self.parts.len() < 2 {
+            let part = self
+                .scene
+                .pick(p, k, self.tolerance())
+                .ok_or("Выберите кромку детали.")?;
+            if k == Assembly
+                && part.0.circle
+                    != (self.m.val("tp") == "0" || self.parts.is_empty() && self.m.val("tp") == "1")
+            {
+                return Err("Неверный тип детали.".into());
+            }
+            self.parts.push(part);
+            if self.parts.len() == 2 {
+                let result = if k == Leg {
+                    self.m.clone().leg(&self.parts)
+                } else {
+                    self.m.clone().join(&self.parts, p)
+                };
+                match result {
+                    Err(e) => {
+                        self.parts.pop();
+                        return Err(e);
+                    }
+                    Ok(m) if !self.m.needs_side() => return Ok(self.finish(vec![m])),
+                    _ => (),
+                }
+            }
+            return Ok(Step::NeedPoint);
+        }
+        if k == Joint && n == 0 {
+            self.points.push(p);
+            return Ok(Step::NeedPoint);
+        }
+        if matches!(k, Boundary | Weld) && !self.closed {
             if self.from_poly {
                 let (support, _, _) = self
                     .scene
@@ -429,7 +486,9 @@ impl InteractiveCommand for Draw {
                 return Reply::UpdateValues(v);
             }
         }
-        if self.m.kind == Boundary && e.control_id == "ft" {
+        if self.m.kind == Boundary && e.control_id == "ft"
+            || self.m.kind == Joint && e.control_id == "ot"
+        {
             // Сохраняем ещё не подтверждённые правки предыдущего вида.
             // Проверку лимита рисунка оставляем до ОК, чтобы можно было изменить шаг.
             if let Ok(m) = self.m.draft(&e.current_values, &self.cat, &self.fonts) {
@@ -443,7 +502,7 @@ impl InteractiveCommand for Draw {
         if e.control_id == "source_style" {
             if let Ok(i) = index(&e.current_values, "source_style") {
                 if let Some(s) = self.cat.styles.get(i) {
-                    if self.m.kind == Boundary {
+                    if matches!(self.m.kind, Boundary | Weld) {
                         let mut m = self.m.clone();
                         if m.assign(s, &self.fonts).is_ok() {
                             if let Ok(side) = index(&e.current_values, "sd") {
@@ -480,7 +539,10 @@ impl InteractiveCommand for Draw {
             }
         }
         if matches!(e.action.as_str(), "change" | "toggle")
-            && matches!(self.m.kind, Room | Hole | Break | Boundary)
+            && matches!(
+                self.m.kind,
+                Room | Hole | Break | Boundary | Weld | Joint | Assembly | Leg
+            )
         {
             if let Ok(m) = self.m.parse(&e.current_values, &self.cat, &self.fonts) {
                 return Reply::UpdateValues(m.feedback());
@@ -504,6 +566,13 @@ impl InteractiveCommand for Draw {
     fn prompt(&self) -> String {
         let n = self.points.len();
         let s = match self.m.kind {
+            Leg | Weld | Assembly | Joint if self.old.is_some() => "Измените параметры соединения",
+            Weld if self.from_poly => "Выберите полилинию",
+            Weld if n == 0 => "Укажите начало шва",
+            Weld => "Укажите следующую точку шва или нажмите Enter",
+            Joint if n == 0 => "Укажите точку привязки стрелки",
+            Joint => "Укажите начало полки",
+            Leg | Assembly => self.m.part_prompt(self.parts.len()),
             Boundary if self.old.is_some() => "Измените параметры граничной формы",
             Boundary if self.closed => "Укажите сторону граничной формы",
             Boundary if self.from_poly => "Выберите полилинию",
@@ -586,7 +655,18 @@ impl InteractiveCommand for Draw {
     }
     fn on_enter(&mut self) -> Step {
         match self.m.kind {
-            Boundary if !self.closed && !self.from_poly && self.points.len() < 2 => {
+            Weld if self.points.len() >= 2 => {
+                let mut m = self.m.clone();
+                m.path = Path::new(self.points.clone(), false);
+                match m.check() {
+                    Ok(()) => self.finish(vec![m]),
+                    Err(e) => {
+                        self.error = e;
+                        Step::NeedPoint
+                    }
+                }
+            }
+            Weld | Boundary if !self.closed && !self.from_poly && self.points.len() < 2 => {
                 self.error = "Для контура нужны хотя бы две точки.".into();
                 Step::NeedPoint
             }
@@ -625,6 +705,9 @@ impl InteractiveCommand for Draw {
     }
     fn on_undo_step(&mut self) -> Option<Step> {
         self.error.clear();
+        if self.parts.pop().is_some() {
+            return Some(Step::NeedPoint);
+        }
         if self.closed {
             self.support = None;
             self.closed = false
@@ -675,6 +758,7 @@ fn quadrant_toggle_refreshes_preview_before_submit() {
         closed: false,
         support: None,
         axis: None,
+        parts: vec![],
         error: String::new(),
     };
     let reply = draw.on_dialog_action(DialogEvent {

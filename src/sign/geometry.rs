@@ -289,6 +289,33 @@ impl Scene {
         }
         s
     }
+    pub fn parts(host: &dyn HostApi, k: Kind) -> Self {
+        let doc = host.document();
+        let objects = crate::frame::paper::current(host)
+            .filter(|e| {
+                e.common().extended_data.get_record(APP).is_none()
+                    && doc
+                        .layers
+                        .get(&e.common().layer)
+                        .is_some_and(|l| l.is_visible())
+            })
+            .filter_map(Support::new)
+            .filter(|s| {
+                if k == Leg {
+                    !s.circle
+                } else {
+                    s.circle
+                        || s.path.closed
+                            && s.path.pts.len() == 4
+                            && s.path.bulges.iter().all(|b| *b == 0.)
+                }
+            })
+            .collect();
+        Self {
+            objects,
+            ..Default::default()
+        }
+    }
     pub fn polylines(host: &dyn HostApi) -> Self {
         let doc = host.document();
         let objects = crate::frame::paper::current(host)
@@ -331,7 +358,7 @@ impl Scene {
                 } else if obj.circle {
                     (a, b - a, ((q - a).len() - (b - a).len()).abs())
                 } else if let Some((c, r, t, span)) = curvature(a, b, g) {
-                    if k == Slope {
+                    if matches!(k, Slope | Leg) {
                         continue;
                     }
                     let dir = (q - c).unit();

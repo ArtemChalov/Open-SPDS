@@ -30,7 +30,7 @@ pub(super) fn arc(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
 pub(super) fn fill(v: &mut Parts, p: &[P]) {
     v.push(json!({"kind":"fill","points":p.iter().map(|p|p.pt(0.)).collect::<Vec<_>>()}))
 }
-fn disk(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
+pub(super) fn disk(v: &mut Parts, c: P, r: f64, start: f64, span: f64) {
     // Для четвертей отверстия достаточно места даже при четырёх заливках.
     // У конечных маркеров остальные примитивы занимает исходная полилиния.
     let density = if span <= PI / 2. { 32. } else { 8. };
@@ -132,7 +132,7 @@ fn end(v: &mut Parts, a: P, u: P, i: usize, size: f64, offset: f64, scale: f64) 
     }
 }
 impl Sign {
-    fn text(&self, v: &mut Parts, p: P, s: &str, h: f64, t: f64) {
+    pub(super) fn text(&self, v: &mut Parts, p: P, s: &str, h: f64, t: f64) {
         if s.is_empty() {
             return;
         }
@@ -386,7 +386,7 @@ impl Sign {
             )
         }
     }
-    fn layout(&self) -> Parts {
+    pub(super) fn layout(&self) -> Parts {
         let mut v = vec![];
         let a = self.path.pts[0];
         let b = self.path.pts[1];
@@ -394,6 +394,10 @@ impl Sign {
         let h = self.n(self.kind.height()) * s;
         let p = self.marker().unwrap_or(a);
         match self.kind {
+            Weld => self.draw_weld(&mut v),
+            Leg => fill(&mut v, &self.path.pts[..3]),
+            Assembly => self.draw_assembly(&mut v),
+            Joint => self.draw_joint(&mut v),
             Boundary => self.draw_boundary(&mut v),
             Break => {
                 for edge in self.profile().ink {
@@ -551,14 +555,14 @@ impl Sign {
         }
         g
     }
-    pub(crate) fn written(&self, h: &str) -> Option<(u64, Value)> {
-        let mut g = self.graphics(None);
+    pub(crate) fn written(&self, h: &str, scales: &[f64]) -> Option<(u64, Value)> {
+        let mut g = self.for_views(None, scales)?;
         g["owner"] = json!(h);
         Some((u64::from_str_radix(h, 16).ok()?, g))
     }
     pub(crate) fn display_graphics(&self, rev: Option<u64>) -> Option<Value> {
         let g = self.graphics(rev);
-        (self.kind != Boundary || Self::fits(&g)).then_some(g)
+        (!matches!(self.kind, Boundary | Weld) || Self::fits(&g)).then_some(g)
     }
     pub(super) fn budget(&self) -> Result<(), String> {
         let g = self.graphics(Some(u64::MAX));
@@ -573,9 +577,9 @@ impl Sign {
         }
         Self::fits(&g)
             .then_some(())
-            .ok_or_else(|| "Превышен объём графики API 106.".into())
+            .ok_or_else(|| "Превышен объём графики API 107.".into())
     }
-    fn fits(g: &Value) -> bool {
+    pub(super) fn fits(g: &Value) -> bool {
         g["parts"]
             .as_array()
             .is_some_and(|a| !a.is_empty() && a.len() <= ocs_plugin_api::ops::MAX_GRAPHICS_PARTS)
@@ -666,6 +670,9 @@ impl Sign {
             .enumerate()
             .map(|(i, p)| (100 + i as u64, *p, G::Square))
             .collect();
+        if matches!(self.kind, Assembly | Leg) {
+            v.truncate(if self.kind == Leg { 3 } else { 1 });
+        }
         if self.kind == Break {
             return self.break_grips();
         }
@@ -702,7 +709,7 @@ impl Sign {
                     xy_plane: true,
                 },
                 drafting_base: Some(
-                    if matches!(self.kind, Break | Boundary)
+                    if matches!(self.kind, Break | Boundary | Weld | Leg | Assembly)
                         || self.kind.views() && !(self.kind == View && grip_id == 101)
                     {
                         p.pt(0.)
@@ -722,6 +729,18 @@ impl Sign {
         let a = self.path.pts[0];
         let b = self.path.pts[1];
         match (self.kind, e.grip_id) {
+            (Leg | Assembly, 100) => {
+                if m.has_world_points() {
+                    m.transform_record(|q| q + (p - a))?;
+                }
+                for q in &mut m.path.pts {
+                    *q = *q + (p - a);
+                }
+            }
+            (Leg, 101 | 102) => {
+                m.set("cl", (p - a).len() / m.factor())?;
+                m.resize();
+            }
             (Break, id) => m.drag_break(id, p)?,
             (Cut | View, 98 | 99) => m.move_label(e.grip_id, p)?,
             (Cut, id) if id >= 1000 => {

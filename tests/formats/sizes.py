@@ -23,23 +23,19 @@ catalog = [
 
 
 def check_borders(svg, width, height, index, multiple):
-    # В API 106 каждая полоса — залитый четырёхугольник с обводкой 0,1 pt.
-    paths = svg.findall(".//{http://www.w3.org/2000/svg}path")
-    bands = []
-    for path in paths:
-        if path.get("stroke") != "none" or path.get("fill") != "#000000":
+    borders=[]
+    for path in svg.findall(".//{http://www.w3.org/2000/svg}path"):
+        if path.get("stroke") != "#000000":
             continue
         coords = list(map(float, re.findall(r"-?\d+\.?\d*", path.get("d"))))
         x, y = coords[::2], coords[1::2]
-        bands.append((min(x), min(y), max(x), max(y)))
-    assert len(bands) == 8, bands
+        # Пользовательские видовые экраны образуют свои прямоугольники.
+        if len(x)>=4 and max(x)-min(x)>=width-25 and max(y)-min(y)>=height-25:
+            borders.append((min(x),min(y),max(x),max(y),float(path.get("stroke-width"))))
     left, top = (5,20) if index == 9 and multiple == 1 else (20,5)
-    for i, (l,t,r,b,weight) in enumerate([(0,0,width,height,0.15), (left,top,width-5,height-5,0.60)]):
-        a = (weight - 25.4/720) / 2
-        expected = [(l-a,b-a,r+a,b+a), (l-a,t-a,r+a,t+a),
-                    (l-a,t+a,l+a,b-a), (r-a,t+a,r+a,b-a)]
-        for actual, rect in zip(bands[i*4:i*4+4],expected):
-            assert all(abs(p-q)<0.001 for p,q in zip(actual,rect)), (actual,rect)
+    assert len(borders)==2, borders
+    for expected in [(0,0,width,height,0.15), (left,top,width-5,height-5,0.60)]:
+        assert any(all(abs(a-b)<0.001 for a,b in zip(row,expected)) for row in borders), (borders,expected)
 
 
 def check_output(act, layout, name, w, h, index, multiple, fv):

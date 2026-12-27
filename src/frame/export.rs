@@ -226,13 +226,6 @@ fn export(source: &Path) -> Result<String, String> {
     save_copy(doc, &path, "Копия последней сохранённой версии DWG")
 }
 fn save_copy(mut doc: Document, path: &Path, description: &str) -> Result<String, String> {
-    // В API 106 непустая копия CTAB в словаре имеет приоритет над
-    // *Paper_Space и TILEMODE. AutoCAD меняет сам лист, но оставляет
-    // такое имя прежним. Сохраняем объект словаря и его ссылки, а
-    // последнюю вкладку оба редактора прочитают из стандартных полей DWG.
-    if doc.drawing_variable("CTAB").is_some() && !doc.set_drawing_variable("CTAB", "") {
-        return Err("Не удалось обновить запись активного листа.".into());
-    }
     let repaired = super::links::repair(&mut doc)?;
     let count = normalize(&mut doc)?;
     if let Some(issue) = DwgWriter::write_diagnostics(&doc).first() {

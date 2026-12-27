@@ -17,6 +17,21 @@ const WEIGHTS: &[u16] = &[
     5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211,
 ];
 
+// В старых чертежах встречаются промежуточные значения. Округление
+// касается только изображения, исходный стиль остаётся в словаре DWG.
+pub(super) fn display_weight(raw: f64) -> f64 {
+    let v = WEIGHTS
+        .iter()
+        .copied()
+        .min_by(|a, b| {
+            (raw - f64::from(*a))
+                .abs()
+                .total_cmp(&(raw - f64::from(*b)).abs())
+        })
+        .unwrap_or(25);
+    f64::from(v) / 100.
+}
+
 fn weight(s: &str) -> Result<u16, String> {
     s.parse()
         .ok()

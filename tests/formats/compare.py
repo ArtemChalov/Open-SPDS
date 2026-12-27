@@ -145,7 +145,7 @@ def compare_records(out, names):
         print(name, "Записи, ссылки и выравнивание совпадают. Различия начала пустых полей", changed)
         strict = (name in ("QA-Matched-SPDS", "QA-Live")
                   or (name == "QA-Returned" and os.getenv("SPDS_STRICT_RETURN") == "1")
-                  or (name == "QA-Matched" and os.getenv("SPDS_STRICT_SAVE") == "1"))
+                  or name == "QA-Matched")
         if strict:
             assert not changed, (name, changed)
         for key in changed:

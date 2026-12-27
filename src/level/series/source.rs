@@ -89,6 +89,13 @@ pub(crate) fn write(
     display::check(&response)?;
     // В выдаче есть также номера словарных записей и удалённых вставок.
     // С отметками сопоставляем только операции создания и правки полилиний.
+    let scales = if marks.iter().any(|m| matches!(m, Written::Sign(_)))
+        && crate::frame::paper::active(host).is_none()
+    {
+        crate::sign::ViewScales::new(host.document())
+    } else {
+        Default::default()
+    };
     let drawn = changes
         .iter()
         .zip(&response.results)
@@ -101,7 +108,7 @@ pub(crate) fn write(
             let info: Value = serde_json::from_str(summary_json).ok()?;
             let handle = info["handle"].as_str()?;
             match mark {
-                Written::Sign(m) => m.written(handle),
+                Written::Sign(m) => m.written(handle, scales.model_scales()),
                 Written::Leader(m) => m.written(handle),
                 Written::Axis(m) => m.written(handle),
                 Written::Grid(m) => m.written(handle),

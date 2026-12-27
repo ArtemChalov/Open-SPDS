@@ -235,6 +235,7 @@ pub(super) fn written(mark: &Mark, handle: &str) -> Option<(u64, Value)> {
 
 fn owner_graphics(
     masks: &Masks,
+    scales: &crate::sign::ViewScales,
     copies: Option<&crate::sign::CopyEdits>,
     doc: &ocs_plugin_api::host::Document,
     e: &ocs_plugin_api::host::EntityType,
@@ -252,7 +253,7 @@ fn owner_graphics(
         copies
             .and_then(|c| c.preview(&sign))
             .unwrap_or(&sign)
-            .display_graphics(rev)
+            .for_views(rev, scales.for_entity(e))
     } else if let Some(leader) = crate::leader::read(doc, e) {
         Some(leader.graphics(rev))
     } else if let Some(axis) = crate::axis::read(doc, e) {
@@ -268,11 +269,12 @@ fn owner_graphics(
 pub(crate) fn regenerate(host: &mut dyn HostApi) -> Result<usize, String> {
     let doc = host.document();
     let masks = Masks::new(doc);
+    let scales = crate::sign::ViewScales::new(doc);
     let items = crate::frame::paper::layouts(doc)
         .filter_map(|e| {
             Some((
                 e.common().handle.value(),
-                owner_graphics(&masks, None, doc, e, None)?,
+                owner_graphics(&masks, &scales, None, doc, e, None)?,
             ))
         })
         .collect::<Vec<_>>();
@@ -342,13 +344,9 @@ impl Job {
             let Resp::Document(doc) = request(host, || Req::DocumentSnapshot)? else {
                 return Err("Не удалось получить данные отметок".into());
             };
-            // Используем тот же снимок. В обработчике уведомления запросы к
-            // редактору могут быть запрещены до возврата из текущей команды.
-            if self.opened {
-                crate::frame::paper::restore_opened(host, self.tab, &doc);
-            }
             baseline = Some(super::movement::Snapshot::read(&doc));
             let masks = Masks::new(&doc);
+            let scales = crate::sign::ViewScales::new(&doc);
             has_masks = masks.active();
             if has_masks {
                 changed = None;
@@ -359,9 +357,14 @@ impl Job {
                 if changed.is_some_and(|ids| !ids.contains(&h)) {
                     continue;
                 }
-                if let Some(item) =
-                    owner_graphics(&masks, self.copies.as_ref(), &doc, e, Some(page.rev))
-                {
+                if let Some(item) = owner_graphics(
+                    &masks,
+                    &scales,
+                    self.copies.as_ref(),
+                    &doc,
+                    e,
+                    Some(page.rev),
+                ) {
                     owners.insert(h, item);
                 }
             }
@@ -450,6 +453,15 @@ fn run(rx: mpsc::Receiver<Event>) {
             if shown.retry_full {
                 job.changed = None;
             }
+            // Включаем ожидание до первого чтения. Ноль не подтверждает
+            // ни одной дельты. Редактор хранит максимум по вкладке.
+            if job.opened {
+                if let Err(e) = drawn(job.host.as_ref(), 0, true) {
+                    eprintln!("[Open SPDS] Не удалось включить ожидание перед сохранением. {e}");
+                } else {
+                    job.opened = false;
+                }
+            }
             let mut answer = job.update(shown);
             // Серия ERASE/отмена/OOPS может сменить документ несколько раз
             // за один проход. На устаревшей ревизии запрашиваем новый снимок.
@@ -477,13 +489,7 @@ fn run(rx: mpsc::Receiver<Event>) {
             // COPY показывает размещённые марки до выхода из команды.
             // Подтверждаем запись только после обновления их XRecord.
             if let (Ok(()), Some(version), None) = (&answer, job.version, &job.copies) {
-                let req = OpRequest::new(
-                    1,
-                    OP_DRAWING_DRAWN,
-                    1,
-                    json!({"version":version}).to_string(),
-                );
-                answer = invoke(job.host.as_ref(), &req).and_then(|response| check(&response));
+                answer = drawn(job.host.as_ref(), version, false);
             }
             if let Err(e) = answer {
                 eprintln!("[Open SPDS] Не удалось обновить графику. {e}");
@@ -492,9 +498,18 @@ fn run(rx: mpsc::Receiver<Event>) {
     }
 }
 
+fn drawn(host: &dyn PluginRequestSender, version: u64, register: bool) -> Result<(), String> {
+    let mut args = json!({"version":version});
+    if register {
+        args["before_save"] = json!(true);
+    }
+    let req = OpRequest::new(1, OP_DRAWING_DRAWN, 1, args.to_string());
+    check(&invoke(host, &req)?)
+}
+
 impl Display {
     pub(crate) fn load(&mut self, host: &dyn HostApi) {
-        self.schedule(host, host.tab_id(), None, None, false);
+        self.schedule(host, host.tab_id(), None, None, true);
     }
 
     pub(crate) fn notify(
@@ -514,13 +529,9 @@ impl Display {
             self.schedule(host, tab, None, Some(version), false);
         }
         match event {
-            N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => self.schedule(
-                host,
-                *tab_id,
-                None,
-                None,
-                matches!(event, N::DocumentOpened { .. }),
-            ),
+            N::DocumentOpened { tab_id } | N::TabActivated { tab_id } => {
+                self.schedule(host, *tab_id, None, None, true)
+            }
             N::DocumentChangedDelta {
                 tab_id,
                 version,
@@ -620,7 +631,7 @@ mod tests {
         impl Script {
             fn refresh(self, version: u64) -> Event {
                 Event::Refresh(Job {
-                    opened: false,
+                    opened: version == 1,
                     version: Some(version),
                     tab: 42,
                     host: Box::new(self),
@@ -657,6 +668,10 @@ mod tests {
                         json!({"rev":3,"objects":[],"next":null})
                     }
                     OP_DRAWING_DRAWN => {
+                        assert_eq!(
+                            args.get("before_save").and_then(Value::as_bool),
+                            (args["version"] == 0).then_some(true)
+                        );
                         self.versions
                             .lock()
                             .unwrap()
@@ -689,7 +704,7 @@ mod tests {
         .unwrap();
         drop(tx);
         run(rx);
-        assert_eq!(*versions.lock().unwrap(), [3]);
+        assert_eq!(*versions.lock().unwrap(), [0, 3]);
     }
 
     #[test]

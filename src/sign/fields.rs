@@ -149,6 +149,65 @@ fn fields(k: Kind) -> Vec<Spec> {
             ("ms", "Масштаб измерений", Num(0.000001, 1e12)),
             ("ph2", "Высота малого текста", size),
         ],
+        Weld => {
+            let mut rows = vec![
+                ("tp", "Тип сварного шва", List(connections::TYPES, 0)),
+                ("sd", "Сторона", List(&["Справа", "Слева"], 0)),
+            ];
+            for &(id, _, label) in connections::DIMS {
+                rows.push((id, label, size))
+            }
+            rows.push(("bj", "Шаг больших засечек", size));
+            rows
+        }
+        Leg => vec![("cl", "Катет", size)],
+        Assembly => vec![
+            ("sl", "Слева", Bit),
+            ("sr", "Справа", Bit),
+            ("op", "Также с противоположной стороны", Bit),
+            (
+                "wt",
+                "Профиль стыка",
+                List(
+                    &[
+                        "Односторонний без скоса",
+                        "Двусторонний без скоса",
+                        "Односторонний со скосом",
+                        "Двусторонний со скосом",
+                    ],
+                    1,
+                ),
+            ),
+        ],
+        Joint => vec![
+            ("ot", "Вид соединения", List(connections::LABELS, 0)),
+            ("ex", "Внешняя сторона", Bool),
+            ("cn", "Количество", Text(false)),
+            ("nm", "Номер", Text(false)),
+            ("ct", "Категория контроля", Text(false)),
+            ("cl", "Замкнутый контур", Bool),
+            ("mn", "Монтажный шов", Bool),
+            ("gs", "Стандарт", Text(false)),
+            ("ds", "Обозначение", Text(false)),
+            ("wm", "Способ сварки", Text(false)),
+            ("ls", "Катет", Text(false)),
+            ("js", "Размер шва", Text(false)),
+            (
+                "jk",
+                "Расположение",
+                List(&["Нет", "Цепное", "Шахматное"], 0),
+            ),
+            ("st", "Шаг", Text(false)),
+            ("se", "Знак над полкой", List(connections::AUX, 0)),
+            ("sn", "Знак под полкой", List(connections::AUX, 0)),
+            ("r1", "Шероховатость сверху", List(connections::FINISH, 0)),
+            ("r2", "Значение сверху", Text(false)),
+            ("r3", "Шероховатость снизу", List(connections::FINISH, 0)),
+            ("r4", "Значение снизу", Text(false)),
+            ("at", "Наконечник", List(connections::TIPS, 0)),
+            ("as", "Размер стрелки", size),
+            ("tph2", "Высота малого текста", size),
+        ],
         Boundary => {
             let mut rows = vec![
                 ("ft", "Граничная форма", List(boundary::TYPES, 0)),
@@ -192,14 +251,49 @@ fn fields(k: Kind) -> Vec<Spec> {
     if !k.font_keys().is_empty() {
         f.push((k.height(), "Высота текста", size))
     }
-    f.extend([
-        ("an", "Аннотативный", Bool),
-        ("us", "Масштаб", Num(0.01, 100000.)),
-    ]);
+    if !matches!(k, Leg | Assembly) {
+        f.push(("an", "Аннотативный", Bool));
+    }
+    if k != Assembly {
+        f.push(("us", "Масштаб", Num(0.01, 100000.)));
+    }
     f
 }
 impl Sign {
     fn editable_field(&self, key: &str) -> bool {
+        if (key == "an" && matches!(self.kind, Leg | Assembly))
+            || key == "us" && self.kind == Assembly
+        {
+            return false;
+        }
+        if self.kind == Assembly {
+            return match key {
+                "wt" => self.val("tp") == "3",
+                "op" => self.val("tp") == "2",
+                "sl" | "sr" => matches!(self.val("tp"), "0" | "4"),
+                _ => false,
+            };
+        }
+        if self.kind == Joint
+            && self.val("ot") != "0"
+            && matches!(
+                key,
+                "mn" | "ds"
+                    | "wm"
+                    | "ls"
+                    | "js"
+                    | "jk"
+                    | "st"
+                    | "se"
+                    | "sn"
+                    | "r1"
+                    | "r2"
+                    | "r3"
+                    | "r4"
+            )
+        {
+            return false;
+        }
         if self.kind == Boundary {
             // В записи остаются все пять наборов, в палитре только активный.
             return boundary::PARAMS
@@ -219,6 +313,9 @@ impl Sign {
     }
     pub(super) fn validate_fields(&self) -> Result<(), String> {
         for (key, label, t) in fields(self.kind) {
+            if self.kind == Assembly && !self.editable_field(key) {
+                continue;
+            }
             let v = field(&self.raw, key)?;
             let valid = match t {
                 Text(required) => {
@@ -228,7 +325,7 @@ impl Sign {
                 }
                 Num(lo, hi) => number(&self.raw, key).is_ok_and(|n| {
                     (lo..=hi).contains(&self.display_number(key, n))
-                        && (!matches!(key, "pr" | "pc") || n.fract() == 0.)
+                        && (!(matches!(key, "pr" | "pc")) || n.fract() == 0.)
                 }),
                 List(opts, i) => v
                     .parse::<usize>()
@@ -239,6 +336,13 @@ impl Sign {
             if !valid {
                 return Err(format!("Проверьте поле «{label}»."));
             }
+        }
+        if self.kind == Assembly
+            && matches!(self.val("tp"), "0" | "4")
+            && self.val("sl") == "0"
+            && self.val("sr") == "0"
+        {
+            return Err("Включите хотя бы одну сторону сварки.".into());
         }
         if self.kind == Hole && self.n("th") > 0. && self.n("to") >= self.n("dm") / 2. {
             return Err("Смещение должно быть меньше радиуса отверстия.".into());
@@ -285,7 +389,11 @@ impl Sign {
             (Bool, V::Bool(b)) => self.set(key, source::flag(*b))?,
             (Bit, V::Bool(b)) => self.set(key, usize::from(*b))?,
             (List(opts, offset), V::Choice { index, .. }) if *index < opts.len() => {
-                self.set(key, index + offset)?
+                if self.kind == Assembly && key == "wt" {
+                    self.change_butt(index + offset)?
+                } else {
+                    self.set(key, index + offset)?
+                }
             }
             _ => return Err(BAD.into()),
         }
@@ -297,7 +405,7 @@ impl Sign {
             let c = self.path.pts[1];
             self.path.pts[i] = c + (self.path.pts[i] - c).unit() * self.n(key)
         }
-        if matches!(key, "dm" | "sz" | "an" | "us") {
+        if matches!(key, "dm" | "sz" | "an" | "us" | "cl") {
             self.resize()
         }
         Ok(())
@@ -307,6 +415,11 @@ impl Sign {
             Room if self.path.closed => [(
                 "area".into(),
                 V::Text(format!("Общая площадь  {}", self.area_label())),
+            )]
+            .into(),
+            Weld | Assembly | Leg | Joint => [(
+                "connection_view".into(),
+                V::Sketch(self.connection_preview(460., 86.)),
             )]
             .into(),
             Boundary => [("boundary_view".into(), V::Sketch(self.boundary_preview()))].into(),
@@ -343,7 +456,7 @@ impl Sign {
                 .position(|v| v == &self.style)
                 .unwrap_or_default(),
         ));
-        if self.kind.views() {
+        if self.kind.views() || self.kind == Joint {
             add(choice(
                 "view_font",
                 "Стиль текста",
@@ -382,7 +495,7 @@ impl Sign {
                 _ => unreachable!(),
             };
             group.push(c);
-            if group.len() == 2 {
+            if group.len() == 2 || self.kind == Weld && matches!(key, "tp" | "sd") {
                 add(C::row(std::mem::take(&mut group)));
                 if key == "et" && self.kind == End {
                     if let Some(row) = &ends {
@@ -400,6 +513,14 @@ impl Sign {
                 text: format!("Общая площадь  {}", self.area_label()),
                 align_h: None,
             })
+        }
+        if CONNECTIONS.contains(&self.kind) {
+            add(C::Sketch {
+                id: "connection_view".into(),
+                width: 460.,
+                height: 86.,
+                items: self.connection_preview(460., 86.),
+            });
         }
         if self.kind == Boundary {
             add(C::Sketch {
@@ -435,7 +556,7 @@ impl Sign {
             .filter(|(key, _, _)| m.editable_field(key))
             .map(|(key, _, t)| (key.into(), m.value(key, t)))
             .collect();
-        if self.kind.views() {
+        if self.kind.views() || self.kind == Joint {
             values.insert(
                 "view_font".into(),
                 V::Choice {
@@ -464,7 +585,7 @@ impl Sign {
                 m.change(key, t, v.get(key).ok_or(BAD)?)?
             }
         }
-        if self.kind.views() {
+        if self.kind.views() || self.kind == Joint {
             m.font = fonts.get(index(v, "view_font")?).ok_or(STALE)?.clone();
         }
         m.validate_fields()?;
@@ -487,7 +608,7 @@ pub(crate) fn section(doc: &CadDocument, items: &[Sign]) -> Section {
                 .map(|m| Prop::Text(catalog::name(&m.style).into())),
         ))
     }
-    let views = items.iter().all(|m| m.kind.views());
+    let views = items.iter().all(|m| m.kind.views()) || same && k == Joint;
     if views {
         rows.push(row(
             "view_font",
@@ -560,7 +681,7 @@ pub(crate) fn edit_property(
     let mut edits = vec![];
     for old in items {
         let mut m = old.clone();
-        if key == "view_font" && m.kind.views() {
+        if key == "view_font" && (m.kind.views() || m.kind == Joint) {
             let Prop::Text(name) = v else {
                 return Err(BAD.into());
             };

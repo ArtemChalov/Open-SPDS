@@ -245,20 +245,12 @@ pub(crate) fn graphics(doc: &Document, e: &E, rev: Option<u64>) -> Option<Value>
         ]
     };
     let mut parts = vec![];
-    // У частей одного владельца общее перо. Полосы задают толщины
-    // наружной и внутренней рамок независимо, в миллиметрах листа.
+    // API 107 принимает стандартный вес в мм, в стиле СПДС он в сотых мм.
+    // Два контура одного владельца независимо следуют LWDISPLAY и печати.
     let mut border = |x: f64, y: f64, r: f64, t: f64, weight: f64| {
-        // Open CAD Studio API 106 обводит SOLID при выводе векторной
-        // графики пером 0,1 pt. Учитываем его в полной ширине полосы.
-        let a = (weight / 100. - 25.4 / 720.).max(0.01) * 0.5;
-        for (x0, y0, x1, y1) in [
-            (x - a, y - a, r + a, y + a),
-            (x - a, t - a, r + a, t + a),
-            (x - a, y + a, x + a, t - a),
-            (r - a, y + a, r + a, t - a),
-        ] {
-            parts.push(json!({"kind":"fill","points":[pt(x0,y0),pt(x1,y0),pt(x1,y1),pt(x0,y1)]}));
-        }
+        parts.push(json!({"kind":"polyline","closed":true,
+            "points":[pt(x,y),pt(x,t),pt(r,t),pt(r,y)],
+            "lineweight":super::style_xml::display_weight(weight)}));
     };
     let (left, top) = if size == 9 && mt == 1 {
         (5., 20.)

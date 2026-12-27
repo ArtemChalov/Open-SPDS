@@ -343,6 +343,7 @@ pub fn groups() -> Vec<RibbonGroup> {
                 ))),
             ],
         },
+        connections(),
         RibbonGroup {
             title: "Граничные формы",
             tools: vec![RibbonItem::LargeDropdown {
@@ -426,4 +427,137 @@ pub fn groups() -> Vec<RibbonGroup> {
         },
     ];
     native::groups().into_iter().chain(panels).collect()
+}
+
+fn connections() -> RibbonGroup {
+    let seam = RibbonItem::LargeDropdown {
+        id: "SPDS_WELD_MENU".into(),
+        label: "Сварной\nшов",
+        icon: glyph!("M12 2V22", "M5 5h14M5 10h14M5 15h14M5 20h14"),
+        items: vec![
+            (
+                "SPDS_WELD",
+                "Сварной шов",
+                glyph!("M12 2V22", "M5 5h14M5 10h14M5 15h14M5 20h14"),
+            ),
+            (
+                "SPDS_WELD_POLY",
+                "Из полилинии",
+                glyph!("M2 5h10v14h10", "M2 9h6v12M16 3v12h6"),
+            ),
+        ],
+        default: "SPDS_WELD",
+    };
+    let leg = RibbonItem::Tool(button((
+        "SPDS_WELD_LEG",
+        "Сварной катет",
+        glyph!("M3 3v18h18", "M3 6l15 15M4 10l10 10M4 14l6 6M4 18l2 2"),
+    )));
+    let assembly = RibbonItem::Dropdown {
+        id: "SPDS_ASSEMBLY_MENU".into(),
+        icon: glyph!(
+            "M12 14a5 5 0 1 1-10 0 5 5 0 0 1 10 0m10 0a5 5 0 1 1-10 0 5 5 0 0 1 10 0",
+            "M9 10l3 4 3-4M12 13V4m-3 0h6"
+        ),
+        items: vec![
+            (
+                "SPDS_WELD_RODS",
+                "Нахлесточное двух стержней",
+                glyph!(
+                    "M12 14a5 5 0 1 1-10 0 5 5 0 0 1 10 0m10 0a5 5 0 1 1-10 0 5 5 0 0 1 10 0",
+                    "M9 10l3 4 3-4M12 13V4m-3 0h6"
+                ),
+            ),
+            (
+                "SPDS_WELD_ROD_PLATE",
+                "Нахлесточное стержня и пластины",
+                glyph!(
+                    "M2 14h20v6H2zM17 9a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+                    "M4 14l3-4 3 4m4 0 3-4 3 4"
+                ),
+            ),
+            (
+                "SPDS_WELD_LAP",
+                "Нахлесточное двух пластин",
+                glyph!("M2 5h12v7H2zM10 12h12v7H10z", "M14 7l5 5h-5zM10 17l-5-5h5z"),
+            ),
+            (
+                "SPDS_WELD_BUTT",
+                "Стыковое двух пластин одностороннее без скоса кромок",
+                glyph!("M2 8h7m6 0h7v9H2zM4 3l4 4", "M12 17V8l7 1z"),
+            ),
+            (
+                "SPDS_WELD_BUTT_DOUBLE",
+                "Стыковое двух пластин двустороннее без скоса кромок",
+                glyph!("M2 8h7m6 0h7v9H2zM4 3l4 4", "M12 12L8 9h4v8H8z"),
+            ),
+            (
+                "SPDS_WELD_BUTT_V",
+                "Стыковое двух пластин одностороннее со скосом кромок",
+                glyph!("M2 8h7m6 0h7v9H2zM4 3l4 4", "M12 17L8 8h8z"),
+            ),
+            (
+                "SPDS_WELD_BUTT_X",
+                "Стыковое двух пластин двустороннее со скосом кромок",
+                glyph!("M2 8h7m6 0h7v9H2zM4 3l4 4", "M9 8h6l-6 9h6z"),
+            ),
+            (
+                "SPDS_WELD_TEE",
+                "Тавровое двух пластин",
+                glyph!("M2 4h20v6H2zM9 10v11h6V10", "M9 10l-6 6h6zM15 10l6 6h-6z"),
+            ),
+            (
+                "SPDS_WELD_CORNER",
+                "Угловое двух пластин без скоса кромок",
+                glyph!("M2 4h12v6H2zM14 10h6v11h-6z", "M14 4q6 0 6 6h-6z"),
+            ),
+            (
+                "SPDS_WELD_BEVEL",
+                "Угловое двух пластин со скосом кромки",
+                glyph!("M2 4h12v6H2zM14 4h6v17h-6z", "M10 2l10 8h-6z"),
+            ),
+        ],
+        default: "SPDS_WELD_RODS",
+    };
+    let joint = RibbonItem::Dropdown {
+        id: "SPDS_JOINT_MENU".into(),
+        icon: glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M11 5v4l4 4V5"),
+        items: vec![
+            (
+                "SPDS_JOINT_WELD",
+                "Обозначение сварного соединения",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M11 5v4l4 4V5"),
+            ),
+            (
+                "SPDS_JOINT_SOLDER",
+                "Обозначение соединения пайкой",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M4 11q6-1 6 6"),
+            ),
+            (
+                "SPDS_JOINT_GLUE",
+                "Обозначение клееного соединения",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M4 11q6-1 6 6M6 9q6-1 6 6"),
+            ),
+            (
+                "SPDS_JOINT_STITCH",
+                "Обозначение соединения сшиванием",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M4 10l2 5 5 2"),
+            ),
+            (
+                "SPDS_JOINT_STAPLE",
+                "Обозначение соединения скобами",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M5 10l5 5-2 2-5-5z"),
+            ),
+            (
+                "SPDS_JOINT_ANGLE",
+                "Обозначение соединения уголками",
+                glyph!("M2 21L15 8h7M3 16l-1 5 5-1", "M5 9v7h7"),
+            ),
+        ],
+        default: "SPDS_JOINT_WELD",
+    };
+    RibbonGroup {
+        title: "Соединения",
+        tools: vec![seam, leg, assembly, joint],
+    }
 }

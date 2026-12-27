@@ -33,6 +33,7 @@ pub(crate) struct Editor {
     leaders: crate::leader::styles::Editor,
     signs: crate::sign::styles::Editor,
     views: crate::sign::styles::Editor,
+    connections: crate::sign::styles::Editor,
     boundary: crate::sign::styles::Editor,
     breaks: crate::sign::styles::Editor,
     formats: crate::frame::styles::Editor,
@@ -130,6 +131,7 @@ impl Editor {
             signs: crate::sign::styles::Editor::new(host, false),
             views: crate::sign::styles::Editor::new(host, true),
             breaks: crate::sign::styles::Editor::breaks(host),
+            connections: crate::sign::styles::Editor::connections(host),
             boundary: crate::sign::styles::Editor::boundary(host),
             formats: crate::frame::styles::Editor::new(doc, layers.clone(), fonts.clone()),
             grids: [false, true]
@@ -352,6 +354,7 @@ impl Editor {
     fn sync_grids(&mut self, v: &Values) -> Result<(), (usize, String)> {
         self.leaders.sync(v).map_err(|err| (4, err))?;
         self.views.sync(v).map_err(|err| (6, err))?;
+        self.connections.sync(v).map_err(|err| (10, err))?;
         self.boundary.sync(v).map_err(|err| (9, err))?;
         self.breaks.sync(v).map_err(|err| (7, err))?;
         self.formats.sync(v).map_err(|err| (8, err))?;
@@ -376,6 +379,7 @@ impl Editor {
         pairs.extend(self.views.pairs());
         pairs.extend(self.breaks.pairs());
         pairs.extend(self.boundary.pairs());
+        pairs.extend(self.connections.pairs());
         pairs.extend(self.formats.pairs());
         Ok(pairs.iter().any(|(a, b)| a != b).then_some(Changes(pairs)))
     }
@@ -403,6 +407,9 @@ impl Editor {
         self.sync_grids(v)?;
         self.formats.action(&e.control_id, v).map_err(|e| (8, e))
     }
+    pub(crate) fn connections_page(&self, d: &mut DialogDef) -> C {
+        self.connections.controls(d)
+    }
     pub(crate) fn boundary_page(&self, d: &mut DialogDef) -> C {
         self.boundary.controls(d)
     }
@@ -422,7 +429,9 @@ impl Editor {
         let v = &e.current_values;
         self.draft.styles[self.selected] = self.parse(v).map_err(|err| (0, err))?;
         self.sync_grids(v)?;
-        let (tab, editor) = if e.control_id.starts_with("boundary_") {
+        let (tab, editor) = if e.control_id.starts_with("conn_") {
+            (10, &mut self.connections)
+        } else if e.control_id.starts_with("boundary_") {
             (9, &mut self.boundary)
         } else if e.control_id.starts_with("break_") {
             (7, &mut self.breaks)

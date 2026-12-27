@@ -55,6 +55,7 @@ pub(crate) fn refresh(
     pairs: &[(Catalog, Catalog)],
 ) -> Result<Vec<(u64, serde_json::Value)>, String> {
     let mut result = vec![];
+    let scales = ViewScales::new(doc);
     for (old, new) in pairs
         .iter()
         .filter(|(a, b)| a.slot > 10 && a.styles != b.styles)
@@ -67,7 +68,7 @@ pub(crate) fn refresh(
             {
                 continue;
             }
-            for e in doc.model_space_entities() {
+            for e in crate::frame::paper::layouts(doc) {
                 if let Some(mut m) = read(doc, e) {
                     if m.kind.slot() == old.slot && catalog::id(&m.style) == catalog::id(s) {
                         if doc
@@ -79,7 +80,10 @@ pub(crate) fn refresh(
                         }
                         m.style = s.clone();
                         m.check()?;
-                        result.push((m.handle.value(), m.graphics(None)))
+                        result.push((
+                            m.handle.value(),
+                            m.for_views(None, scales.for_entity(e)).ok_or(MSG)?,
+                        ))
                     }
                 }
             }
@@ -120,8 +124,19 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
     if !k.font_keys().is_empty() {
         v.push(("th", "Высота текста", 0.01, 1000.))
     }
-    if matches!(k, Node | Room | Change) || k.views() {
+    if matches!(k, Node | Room | Change | Joint) || k.views() {
         v.push(("sh", "Малый текст", 0.01, 1000.))
+    }
+    if k == Assembly {
+        return vec![];
+    }
+    if k == Weld {
+        v.extend(
+            connections::DIMS
+                .iter()
+                .map(|&(_, key, name)| (key, name, 0.01, 10000.)),
+        );
+        return v;
     }
     if k == Boundary {
         v.extend(
@@ -148,7 +163,13 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
             ("oh", "Смещение X"),
             ("ov", "Смещение Y"),
         ],
-        Caption | Boundary => &[],
+        Joint => &[
+            ("oh", "Отступ по X"),
+            ("ov", "Отступ по Y"),
+            ("az", "Размер стрелки"),
+        ],
+        Leg => &[("cl", "Катет")],
+        Caption | Boundary | Weld | Assembly => &[],
         Node => &[("dm", "Диаметр")],
         Slope => &[
             ("as", "Стрелка"),
@@ -202,9 +223,25 @@ fn numbers(k: Kind) -> Vec<(&'static str, &'static str, f64, f64)> {
     }
     v
 }
+const JOINT_TEXT: &[(&str, &str)] = &[
+    ("gt", "ГОСТ"),
+    ("cc", "Количество"),
+    ("jn", "Номер шва"),
+    ("jc", "Обозначение"),
+    ("sm", "Способ сварки"),
+    ("cs", "Размер катета"),
+    ("js", "Размер шва"),
+    ("jz", "Шаг"),
+];
 fn choices(k: Kind) -> Vec<(&'static str, &'static str, &'static [&'static str])> {
     let digits = &["0", "1", "2", "3", "4", "5", "6", "7", "8"][..];
     match k {
+        Joint => vec![
+            ("at", "Тип стрелки", connections::TIPS),
+            ("cw", "Замкнутый шов", &["Нет", "Да"]),
+            ("mj", "Монтажный шов", &["Нет", "Да"]),
+        ],
+        Weld => vec![("wt", "Тип шва", connections::TYPES)],
         Cut => vec![(
             "ta",
             "Выравнивание",
@@ -238,6 +275,9 @@ impl Editor {
             (&KINDS[..], "sign_")
         };
         Self::group(host, kinds, prefix)
+    }
+    pub(crate) fn connections(host: &dyn HostApi) -> Self {
+        Self::group(host, &CONNECTIONS, "conn_")
     }
     pub(crate) fn boundary(host: &dyn HostApi) -> Self {
         Self::group(host, &[Boundary], "boundary_")
@@ -341,7 +381,7 @@ impl Editor {
         let mut vs = vec![];
         for (name, label, min, max) in numbers(k) {
             ids.push(name.into());
-            let target = if k != Boundary
+            let target = if !matches!(k, Boundary | Weld)
                 && matches!(
                     name,
                     "oh" | "ov"
@@ -397,11 +437,23 @@ impl Editor {
                     .saturating_sub(first(name)),
             ));
         }
-        vs.push(C::Checkbox {
-            id: key("an"),
-            label: "Аннотативный".into(),
-            default: get("an") == "1",
-        });
+        if k == Joint {
+            for &(name, label) in JOINT_TEXT {
+                ids.push(name.into());
+                vs.push(C::Text {
+                    id: key(name),
+                    label: label.into(),
+                    default: get(name).into(),
+                });
+            }
+        }
+        if !matches!(k, Leg | Assembly) {
+            vs.push(C::Checkbox {
+                id: key("an"),
+                label: "Аннотативный".into(),
+                default: get("an") == "1",
+            });
+        }
         for (name, label, list) in [
             ("ts", "Стиль текста", &self.fonts),
             ("ln", "Слой", &self.layers),
@@ -470,7 +522,7 @@ impl Editor {
             return Ok(());
         }
         let find = |name| v.get(&key(name));
-        let (Some(V::Text(name)), Some(V::Bool(an))) = (find("nm"), find("an")) else {
+        let Some(V::Text(name)) = find("nm") else {
             return Err(MSG.into());
         };
         let name = name.trim();
@@ -485,10 +537,15 @@ impl Editor {
         let ci = index(v, &key("ci"))?;
         let mut changes = vec![
             ("nm", name.into()),
-            ("an", usize::from(*an).to_string()),
             ("cm", if ci == 0 { "192" } else { "195" }.into()),
             ("ci", if ci == 0 { 256 } else { ci }.to_string()),
         ];
+        if !matches!(k, Leg | Assembly) {
+            let Some(V::Bool(an)) = find("an") else {
+                return Err(MSG.into());
+            };
+            changes.push(("an", usize::from(*an).to_string()));
+        }
         for name in ["ts", "ln", "bl"] {
             if (k == Boundary && name == "ts") || field(p.raw(), name).is_err() {
                 continue;
@@ -522,6 +579,18 @@ impl Editor {
                     (i + first(name)).to_string()
                 },
             ))
+        }
+        if k == Joint {
+            for &(name, label) in JOINT_TEXT {
+                let Some(V::Text(value)) = find(name) else {
+                    return Err(MSG.into());
+                };
+                if value.len() > 4096 || value.contains('|') || value.chars().any(char::is_control)
+                {
+                    return Err(format!("Проверьте поле «{label}»."));
+                }
+                changes.push((name, value.clone()));
+            }
         }
         p.draft.styles[p.selected] = patch(p.raw(), &changes)?;
         Ok(())
@@ -587,6 +656,9 @@ fn sketch(k: Kind, s: &str, fonts: &[Font]) -> Vec<S> {
     let Ok(mut m) = Sign::from_style(k, s, fonts, 1.) else {
         return vec![];
     };
+    if CONNECTIONS.contains(&k) {
+        return m.connection_preview(228., 142.);
+    }
     if k == Boundary {
         return m.boundary_samples();
     }

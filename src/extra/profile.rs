@@ -39,36 +39,6 @@ pub(crate) fn user_template(file: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-#[cfg(windows)]
-pub(crate) fn template(file: &str) -> Option<PathBuf> {
-    if let Some(p) = user_template(file) {
-        return Some(p);
-    }
-    [
-        ("APPDATA", r"Autodesk\SPDS Extension"),
-        (
-            "ProgramFiles",
-            r"Autodesk\ApplicationPlugins\SPDSExtension2022.bundle\Contents\Template",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(var, dir)| std::env::var_os(var).map(|p| PathBuf::from(p).join(dir).join(file)))
-    .find(|p| p.is_file())
-}
-
-#[cfg(not(windows))]
-pub(crate) fn template(file: &str) -> Option<PathBuf> {
-    let dir = profile("Templates").ok()?;
-    let path = dir.join(file);
-    if path.is_file() {
-        return Some(path);
-    }
-    // В пользовательской копии словаря СПДС.NET первая буква бывает строчной.
-    (file == "DictionaryNET.xml")
-        .then(|| dir.join("dictionaryNET.xml"))
-        .filter(|p| p.is_file())
-}
-
 #[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;

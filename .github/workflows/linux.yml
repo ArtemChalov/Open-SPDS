@@ -69,6 +69,7 @@ jobs:
           export SPDS_OCS_EXE="$RUNNER_TEMP/squashfs-root/AppRun"
           pkg="$RUNNER_TEMP/custom/local.spds"
           timeout 240 xvfb-run -a python3 -u tests/formats/profiles.py "$pkg"
+          timeout 240 xvfb-run -a python3 -u tests/formats/notes.py "$pkg"
           timeout 300 xvfb-run -a python3 -u tests/formats/exchange.py "$pkg"
           timeout 90 xvfb-run -a python3 -u tests/level_align.py "$pkg"
       - name: Run Rust tests

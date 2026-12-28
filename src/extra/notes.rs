@@ -10,11 +10,44 @@ pub(super) struct Note {
     title: String,
     body: String,
 }
-fn dictionary() -> Vec<Note> {
-    let Some(raw) = template("DictionaryNET.xml").and_then(|p| fs::read_to_string(p).ok()) else {
-        return vec![];
-    };
-    let Ok(xml) = roxmltree::Document::parse(&raw) else {
+impl Note {
+    fn label(&self) -> String {
+        format!(
+            "{} · {}",
+            self.title.chars().take(78).collect::<String>(),
+            self.group
+        )
+    }
+}
+
+// Встроенный каталог и явные дополнения из Templates доступны в обоих диалогах.
+// Личные заметки из notes.json загружаются отдельно и никогда не меняют каталог.
+fn dictionary() -> Result<Vec<Note>> {
+    let path = user_template("DictionaryNET.xml").or_else(|| user_template("dictionaryNET.xml"));
+    let xml = path.and_then(|p| fs::read_to_string(p).ok());
+    catalog(xml.as_deref())
+}
+
+fn catalog(xml: Option<&str>) -> Result<Vec<Note>> {
+    let entries: Vec<(u32, String, String, String)> =
+        serde_json::from_str(include_str!("notes.json")).map_err(|e| e.to_string())?;
+    let extra = xml.map_or_else(Vec::new, parse_xml);
+    let mut notes: Vec<_> = extra.iter().map(|(_, note)| note.clone()).collect();
+    for (id, group, title, body) in entries {
+        // У двух ГОСТов в совместимых словарях одинаковый ID 1006.
+        // Коды и обозначения сопоставляем по названию, а не только по номеру.
+        if extra.iter().any(|(key, n)| {
+            n.group == group && (n.title == title || (id < 1000 && *key == Some(id)))
+        }) {
+            continue;
+        }
+        notes.push(Note { group, title, body });
+    }
+    Ok(notes)
+}
+
+fn parse_xml(raw: &str) -> Vec<(Option<u32>, Note)> {
+    let Ok(xml) = roxmltree::Document::parse(raw) else {
         return vec![];
     };
     let nodes = xml.descendants().filter(|n| n.has_tag_name("Node"));
@@ -51,11 +84,14 @@ fn dictionary() -> Vec<Note> {
                     _ => "Определения маркера помещения",
                 });
                 group.reverse();
-                out.push(Note {
-                    group: group.join(" / "),
-                    title: field(node, "DisplayText").to_owned(),
-                    body: body.replace(r"\P", "\n"),
-                });
+                out.push((
+                    field(node, "ID").parse().ok(),
+                    Note {
+                        group: group.join(" / "),
+                        title: field(node, "DisplayText").to_owned(),
+                        body: body.replace(r"\P", "\n"),
+                    },
+                ));
                 break;
             }
             group.push(field(parent, "Name"));
@@ -78,29 +114,23 @@ pub(super) fn setup(
         number(style, "us")?
     };
     o.data.notes = load(FILE)?;
+    let personal = o.data.notes.len();
     if edit {
-        o.data.imports = dictionary();
+        o.data.imports = dictionary()?;
     } else {
-        o.data.notes.extend(dictionary());
-        if o.data.notes.is_empty() {
-            o.data.notes.push(Note {
-                group: "Общие указания".into(),
-                title: "Единицы измерения".into(),
-                body: "Размеры даны в миллиметрах, отметки — в метрах.".into(),
-            })
-        }
+        o.data.notes.extend(dictionary()?);
     }
     let mut labels = vec![if edit {
         "Новая запись".to_string()
     } else {
         "Свой текст".to_string()
     }];
-    labels.extend(o.data.notes.iter().map(|n| {
-        format!(
-            "{} · {}",
-            n.group,
-            n.title.chars().take(78).collect::<String>()
-        )
+    labels.extend(o.data.notes.iter().enumerate().map(|(i, n)| {
+        if !edit && i < personal {
+            format!("Мои · {}", n.label())
+        } else {
+            n.label()
+        }
     }));
     let d = form(
         o.cmd,
@@ -122,25 +152,11 @@ pub(super) fn setup(
     ))
     .searchable("preset");
     if edit {
-        let d = if o.data.imports.is_empty() {
-            d
-        } else {
-            let labels = o
-                .data
-                .imports
-                .iter()
-                .map(|n| {
-                    format!(
-                        "{} · {}",
-                        n.group,
-                        n.title.chars().take(78).collect::<String>()
-                    )
-                })
-                .collect::<Vec<_>>();
-            d.with_control(choice("source", "Каталог СПДС", &labels, 0))
-                .searchable("source")
-                .with_control(button("import", "Скопировать в новую запись"))
-        };
+        let labels = o.data.imports.iter().map(Note::label).collect::<Vec<_>>();
+        let d = d
+            .with_control(choice("source", "Каталог СПДС", &labels, 0))
+            .searchable("source")
+            .with_control(button("import", "Скопировать в новую запись"));
         Ok((
             d.with_control(button("load", "Открыть выбранную запись"))
                 .with_row(row(vec![
@@ -158,7 +174,7 @@ pub(super) fn setup(
                     "Удалить выбранную запись при сохранении",
                     false,
                 )),
-            "Редактор изменяет только вашу библиотеку Open SPDS.",
+            "Скопируйте образец в личную библиотеку и проверьте нормы для своего проекта.",
         ))
     } else {
         Ok((
@@ -174,7 +190,7 @@ pub(super) fn setup(
                     num("width", "Ширина, мм", 100., 1., 2000.),
                     scale(s),
                 ])),
-            "Для одной готовой надписи выберите её и сразу нажмите «Указать точку».",
+            "Для вставки образца выберите его и нажмите «Указать точку». Проверьте нормы для своего проекта.",
         ))
     }
 }
@@ -370,12 +386,52 @@ fn context(host: &mut dyn HostApi, h: Handle) -> Result<()> {
 }
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
     #[test]
-    fn local_texts() {
-        if super::template("DictionaryNET.xml").is_some() {
-            let notes = super::dictionary();
-            assert!(!notes.is_empty());
-            assert!(notes.iter().all(|n| !n.body.is_empty()))
+    fn offline_catalog() {
+        let all = catalog(None).unwrap();
+        assert_eq!(all.len(), 108);
+        let mut labels = HashSet::new();
+        for n in &all {
+            assert!(labels.insert(n.label()));
+            assert!(!n.title.is_empty() && !n.body.trim().is_empty());
+            assert!(n.body.chars().count() <= 8000);
+            assert!(!n.body.contains(r"\P"));
         }
+        for (root, count) in [
+            ("Технические надписи / ", 82),
+            ("Соединения. ГОСТ / ", 14),
+            ("Определения маркера помещения / ", 12),
+        ] {
+            assert_eq!(
+                all.iter().filter(|n| n.group.starts_with(root)).count(),
+                count
+            );
+        }
+        assert!(all[81].body.contains('\n'));
+        assert_eq!(all[107].body, "ОСТ 92-1190-78");
+    }
+
+    #[test]
+    fn optional_xml_extends_catalog_and_preserves_both_standards() {
+        for raw in ["", "<broken>", "<Root/>"] {
+            assert_eq!(catalog(Some(raw)).unwrap().len(), 108);
+        }
+        let xml = r#"<Root>
+          <Node><ID>1</ID><Type>DeadJointGOSTRoot</Type></Node>
+          <Node><ID>2</ID><ParentID>1</ParentID><Name>Соединения сварные</Name></Node>
+          <Node><ID>1006</ID><ParentID>2</ParentID><Type>TextNode</Type>
+          <DisplayText>ГОСТ 15164-78</DisplayText><MTextContent>Первый\PВторой</MTextContent></Node>
+          <Node><ID>11</ID><ParentID>2</ParentID><Type>TextNode</Type>
+          <DisplayText>Свой</DisplayText><MTextContent>Образец</MTextContent></Node>
+        </Root>"#;
+        let notes = catalog(Some(xml)).unwrap();
+        assert_eq!(notes.len(), 109);
+        assert_eq!(notes[0].body, "Первый\nВторой");
+        assert_eq!(notes[1].title, "Свой");
+        assert!(notes.iter().any(|n| n.body == "ГОСТ 14806-80"));
+        assert!(notes.iter().any(|n| n.body.contains("С255")));
     }
 }

@@ -54,6 +54,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Editor tests failed' }
           python -X utf8 tests/formats/profiles.py dist/local.spds
           if ($LASTEXITCODE) { throw 'Profile tests failed' }
+          python -X utf8 tests/formats/notes.py dist/local.spds
+          if ($LASTEXITCODE) { throw 'Technical note tests failed' }
           python -X utf8 tests/formats/exchange.py
           if ($LASTEXITCODE) { throw 'Format tests failed' }
       - name: Upgrade the published 0.9.1 RC3 MSI and verify uninstall

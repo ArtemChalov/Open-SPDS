@@ -9,7 +9,7 @@ use ocs_plugin_api::host::document::{
         AttachmentPoint, AttributeDefinition, DrawingDirection, HorizontalAlignment, Line, MText,
         MTextFlag, Text, TextHorizontalAlignment, TextVerticalAlignment, VerticalAlignment,
     },
-    types::{LineWeight, Vector3},
+    types::{Color, LineWeight, Vector3},
 };
 use serde::Deserialize;
 use std::sync::LazyLock;
@@ -29,6 +29,9 @@ struct Stamp {
 enum Part {
     H(i16, f64, f64, f64),
     V(i16, f64, f64, f64),
+    // В форме 02 точка на пересечении линий печатается круглым концом
+    // нулевого отрезка. Последовательность наложения влияет на цвет угла.
+    Dot([f64; 2]),
     Label(Label),
     Field(Field),
     Marker(Marker),
@@ -231,6 +234,11 @@ pub(super) fn draw(id: u8) -> Result<Vec<E>, String> {
             let mut entity = match *part {
                 Part::H(w, y, a, b) => line(w, [a, y], [b, y]),
                 Part::V(w, x, a, b) => line(w, [x, a], [x, b]),
+                Part::Dot(p) => {
+                    let mut dot = line(0, p, p);
+                    dot.common_mut().color = Color::from_index(8);
+                    dot
+                }
                 Part::Label(ref label) => label.draw(),
                 Part::Field(ref field) => field.definition(),
                 Part::Marker(ref marker) => marker.definition(),
@@ -247,8 +255,10 @@ fn attributes_and_links() {
         44, 29, 11, 12, 27, 18, 44, 29, 1, 4, 9, 3, 8, 18, 5, 2, 1, 4, 5, 1,
     ];
     let mut multiline = 0;
+    let mut lines = 0;
     for (id, count) in (0u8..).zip(counts) {
         let parts = draw(id).unwrap();
+        lines += parts.iter().filter(|e| matches!(e, E::Line(_))).count();
         let defs: Vec<_> = parts
             .iter()
             .filter_map(|e| {
@@ -268,6 +278,7 @@ fn attributes_and_links() {
             .unwrap()
             .ends_with(&format!("|flnACAD_SPDS_TB_{id:02}.dwg")));
     }
+    assert_eq!(lines, 272);
     assert_eq!(multiline, 15);
     assert!(draw(20).is_err());
 }

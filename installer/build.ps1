@@ -67,7 +67,7 @@ try {
 
     if ($Msi) {
         # The ProductCode identifies this specific version. Keep UpgradeCode on future releases.
-        if ($version -ne '0.9.1-rc.3') { throw 'Update MSI ProductCode, version and compatibility checks first' }
+        if ($version -ne '0.9.2-rc.3') { throw 'Update MSI ProductCode, version and compatibility checks first' }
         $work = New-Item -ItemType Directory -Force -Path 'target/msi'
         $repo = (Get-Location).Path
         $artifact = "$repo/dist/Open-SPDS-$version-OpenCADStudio-2026.53-x64.msi"

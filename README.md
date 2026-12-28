@@ -8,6 +8,10 @@ Open SPDS помогает оформлять строительные черт�
 
 [0.9.0 RC2 для API 107](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.2) · [0.8.0 RC1 для API 107](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.8.0-rc.1) · [0.5.3-dev для API 104](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.5.3-dev) · [0.2.24-beta для API 100](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.24-beta) · [0.2.20 для API 93](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.20) · [Сообщить об ошибке](https://github.com/ArtemChalov/Open-SPDS/issues)
 
+[Code signing policy](https://github.com/ArtemChalov/Open-SPDS/blob/main/CODE_SIGNING.md) · [Конфиденциальность](https://github.com/ArtemChalov/Open-SPDS/blob/main/CODE_SIGNING.md#privacy-policy) · [Сборки Windows](https://github.com/ArtemChalov/Open-SPDS/actions/workflows/windows.yml)
+
+Установщики RC3 и библиотека для Windows выпущены без цифровой подписи. Проект готовится к участию в программе SignPath Foundation.
+
 ## Что изменилось в RC3
 
 - В Windows на выбор доступны MSI и EXE. Оба устанавливают одну и ту же версию Open SPDS для текущего пользователя. При обновлении с архива RC2 удалять его файлы вручную не нужно.
@@ -259,6 +263,8 @@ Open SPDS не связан с правообладателями упомяну
 ```
 
 Скрипт собирает библиотеку, запускает тесты Rust и помещает готовую папку в `dist/local.spds`. Версия SDK зафиксирована в [Cargo.toml](https://github.com/ArtemChalov/Open-SPDS/blob/v0.9.0-rc.3/Cargo.toml) на [00bae91](https://github.com/HakanSeven12/OpenCADStudio/commit/00bae91ee441fcfe8d8dc4e53e981376444af843). [Проверки в редакторе и работа с контрольными DWG](tests/README.md).
+
+При каждом обновлении ветки main, при создании тега версии и по ручному запросу GitHub Actions собирает DLL, EXE и MSI на Windows x64. Проверки сверяют версию из Cargo с манифестом, свойствами файлов и базой Windows Installer. Для проверки плагина используется отдельная копия официального редактора. Результаты сборки в Actions предназначены для проверки. Установочные пакеты для пользователей находятся в Assets релиза.
 
 Для сборки EXE нужны PowerShell 7 и [Inno Setup 7](https://jrsoftware.org/isdl.php). Пример для `ISCC.exe` в PATH
 

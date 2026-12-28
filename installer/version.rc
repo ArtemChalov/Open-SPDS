@@ -1,0 +1,29 @@
+// No SDK headers needed. VOS_NT_WINDOWS32, VFT_DLL and VS_FF_PRERELEASE.
+1 VERSIONINFO
+FILEVERSION @NUMERIC@
+PRODUCTVERSION @NUMERIC@
+FILEFLAGSMASK 0x3fL
+FILEFLAGS @FLAGS@
+FILEOS 0x40004L
+FILETYPE 0x2L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "ArtemChalov\0"
+            VALUE "FileDescription", "Open SPDS @VERSION@ for Open CAD Studio 2026.53 (API 108)\0"
+            VALUE "FileVersion", "@FILE@\0"
+            VALUE "InternalName", "spds\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Open SPDS contributors\0"
+            VALUE "OriginalFilename", "spds.dll\0"
+            VALUE "ProductName", "Open SPDS\0"
+            VALUE "ProductVersion", "@VERSION@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

@@ -32,9 +32,10 @@ try {
     foreach ($section in ((Get-Content "$PSScriptRoot/NOTICES.txt" -Raw) -split '\r?\n-{76}\r?\n')) {
         $missing[($section.Trim() -split '\r?\n')[0]] = $section.Trim()
     }
+    $sourceRef = if ($env:GITHUB_SHA -match '^[0-9a-f]{40}$') { $env:GITHUB_SHA } else { "v$version" }
     $entries = @(
         "Open SPDS $version for Windows x64. Dependency notices including build tools."
-        "Source and Cargo.lock at https://github.com/ArtemChalov/Open-SPDS/tree/v$version"
+        "Source and Cargo.lock at https://github.com/ArtemChalov/Open-SPDS/tree/$sourceRef"
         "See LICENSE, LICENSE-MIT and assets/ocs/NOTICE.txt in this directory."
     ) -join [Environment]::NewLine
     $entries = @($entries)

@@ -1,5 +1,6 @@
 mod layout;
 pub(super) mod report;
+mod schedules;
 use super::*;
 use ocs_plugin_api::host::document::acadrust::DwgReader;
 use serde::{Deserialize, Serialize};
@@ -51,43 +52,19 @@ fn plain(src: &str) -> String {
         .to_owned()
 }
 fn schedules() -> Result<Templates> {
-    let Some(path) = template("TableNotes.dwg") else {
-        return Ok([
-            (
-                "Ведомость рабочих чертежей",
-                "Лист|Наименование|Примечание",
-                vec![15., 140., 30.],
-            ),
-            (
-                "Экспликация помещений",
-                "№|Наименование|Площадь, м²|Кат.",
-                vec![15., 80., 25., 15.],
-            ),
-            (
-                "Спецификация",
-                "Поз.|Обозначение|Наименование|Кол.|Масса|Примечание",
-                vec![15., 60., 65., 10., 15., 20.],
-            ),
-        ]
-        .into_iter()
-        .map(|(name, line, widths)| {
-            let cols = widths.len();
-            let mut values = vec![vec![String::new(); cols]; 5];
-            values[0][0] = name.into();
-            values[1] = line.split('|').map(String::from).collect();
-            (
-                name.into(),
-                Grid {
-                    values,
-                    widths,
-                    heights: vec![10., 12., 8., 8., 8.],
-                    layout: vec![],
-                    merged: vec![[0, 0, 0, cols - 1]],
-                },
-            )
-        })
-        .collect());
-    };
+    let mut forms = schedules::builtin()?;
+    if let Some(path) = user_template("TableNotes.dwg") {
+        if let Ok(extra) = custom_schedules(path) {
+            for (name, grid) in extra {
+                if !forms.iter().any(|(title, _)| title == &name) {
+                    forms.push((name, grid));
+                }
+            }
+        }
+    }
+    Ok(forms)
+}
+fn custom_schedules(path: std::path::PathBuf) -> Result<Templates> {
     let doc = DwgReader::from_file(path)
         .and_then(|mut r| r.read())
         .map_err(|e| e.to_string())?;
@@ -394,7 +371,7 @@ pub(super) fn validate(o: &Op, v: &Values) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn edit_cells(o: &mut Op, v: Values) -> Result<Reply> {
+pub(super) fn edit_cells(o: &mut Op, v: Values, sender: &dyn PluginRequestSender) -> Result<Reply> {
     o.validate(&v)?;
     if o.cmd == Stamp && idx(&v, "stamp") < 20 {
         return Err(
@@ -403,7 +380,7 @@ pub(super) fn edit_cells(o: &mut Op, v: Values) -> Result<Reply> {
         );
     }
     o.v = v;
-    prepare(o)?;
+    prepare(o, sender)?;
     let g = o.grid.as_ref().ok_or("Нет таблицы.")?;
     let widths = g.widths.iter().map(|w| w.clamp(18., 65.) as u16).collect();
     let mut form = form(o.cmd, "Указать точку")
@@ -451,7 +428,7 @@ pub(super) fn edited(o: &Op, values: &Values) -> Result<Grid> {
     }
     Ok(grid)
 }
-pub(super) fn prepare(o: &mut Op) -> Result<()> {
+pub(super) fn prepare(o: &mut Op, sender: &dyn PluginRequestSender) -> Result<()> {
     let v = &o.v;
     match o.cmd {
         Table if idx(v, "mode") == 1 => o.grid = Some(report::grid(&o.data.report, v)?),
@@ -466,6 +443,13 @@ pub(super) fn prepare(o: &mut Op) -> Result<()> {
         }
         Stamp if idx(v, "stamp") >= 20 => {
             o.grid = Some(o.data.grids[idx(v, "stamp") - 20].1.clone())
+        }
+        Stamp => {
+            o.data.stamp = Some(crate::frame::StampPlacement::prepare(
+                sender,
+                idx(v, "stamp") as u8,
+                v.clone(),
+            )?);
         }
         _ => (),
     }
@@ -577,33 +561,16 @@ pub(super) fn preview(o: &Op, q: P, z: f64) -> Vec<PreviewWire> {
                 .to_vec(),
         )];
     }
-    if o.cmd == Stamp && !o.v.is_empty() {
-        let id = idx(&o.v, "stamp");
-        let (w, h) = match id {
-            0 => (185., 55.),
-            1 => (185., 40.),
-            3 | 5 => (185., 15.),
-            _ => return vec![],
-        };
-        return vec![PreviewWire::new(
-            [
-                q,
-                q - X * (w * s),
-                q - X * (w * s) + Y * (h * s),
-                q + Y * (h * s),
-                q,
-            ]
-            .map(|p| p.pt(z))
-            .to_vec(),
-        )];
+    if let Some(stamp) = &o.data.stamp {
+        return stamp.preview(q.pt(z));
     }
     vec![]
 }
 pub(super) fn place(mut o: Op, host: &mut dyn HostApi) -> Result<()> {
     let q = o.pts[0];
     let (s, h) = sizes(&o);
-    if o.cmd == Stamp && o.grid.is_none() {
-        return crate::frame::place_stamp(host, idx(&o.v, "stamp") as u8, q.pt(o.z), o.v);
+    if let Some(stamp) = o.data.stamp.take() {
+        return stamp.place(host, q.pt(o.z));
     }
     let g = o.grid.take().ok_or("Нет ячеек таблицы.")?;
     if o.cmd == NewStamp {
@@ -874,10 +841,8 @@ mod tests {
     }
     #[test]
     fn catalog() {
-        let forms = schedules().unwrap();
-        if template("TableNotes.dwg").is_some() {
-            assert_eq!(forms.len(), 31)
-        }
+        let forms = schedules::builtin().unwrap();
+        assert_eq!(forms.len(), 31);
         for (_, g) in forms {
             let (parts, insert) = g.draw(P(0., 0.), 0., 1., 2.5).block("TEST", None);
             assert!(!insert.attributes.is_empty() && parts.len() > insert.attributes.len())

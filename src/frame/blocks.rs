@@ -1,4 +1,4 @@
-//! Читаем локальные DWG поставки СПДС. В целевой файл попадают стандартные
+//! Создаём штамп по описанию или личному шаблону. В целевой файл попадают стандартные
 //! BLOCK/ATTDEF и INSERT/ATTRIB, без ссылок на объекты исходной базы DWG.
 use super::{PreviewWire, Pt, Sheet, Vector3, E};
 use ocs_plugin_api::host::document::{
@@ -10,12 +10,12 @@ use ocs_plugin_api::host::{
 };
 use ocs_plugin_api::ipc::protocol::{PluginRequest as Req, PluginResponse as Resp};
 
-const STYLE: &str = "GOST-2.304_Type-B";
+pub(super) const STYLE: &str = "GOST-2.304_Type-B";
 
 // В СПДС.NET начало пустого однострочного поля отстоит от центра
 // на половину высоты шрифта в локальной системе текста, в том числе
 // после очистки ранее заполненного реквизита.
-fn centered_start(center: Vector3, height: f64, rotation: f64) -> Vector3 {
+pub(super) fn centered_start(center: Vector3, height: f64, rotation: f64) -> Vector3 {
     let (sin, cos) = rotation.sin_cos();
     center + Vector3::new(sin, -cos, 0.) * (0.5 * height)
 }
@@ -36,11 +36,8 @@ pub(super) fn set_empty_start(a: &mut AttributeEntity) -> bool {
     true
 }
 
-fn template(name: &str) -> Result<Vec<E>, String> {
+fn custom_template(path: std::path::PathBuf, name: &str) -> Result<Vec<E>, String> {
     let file = format!("{name}.dwg");
-    let path = crate::extra::template(&format!("Stamps/{file}")).ok_or_else(|| {
-        format!("Нет шаблона {file}. Проверьте установку Autodesk SPDS Extension.")
-    })?;
     let dwg = DwgReader::from_file(path)
         .and_then(|mut reader| reader.read())
         .map_err(|e| format!("{name} — {e}"))?;
@@ -89,6 +86,7 @@ pub(super) struct Block {
     angle: f64,
     entities: Vec<E>,
     existing: bool,
+    note: String,
 }
 
 impl Block {
@@ -142,30 +140,27 @@ impl Block {
 
 pub(super) struct Drawing(pub Box<dyn PluginRequestSender>);
 impl Drawing {
-    fn send(&self, r: Req) -> Result<Resp, String> {
-        match self
-            .0
-            .request(r)
-            .map_err(|e| format!("Ошибка обмена с чертежом — {e:?}"))?
-        {
-            Resp::Error(message) => Err(message),
-            response => Ok(response),
-        }
-    }
     pub(super) fn error(&self, msg: String) {
-        let _ = self.send(Req::PushError(format!("Open SPDS · {msg}")));
+        let _ = self.0.request(Req::PushError(format!("Open SPDS · {msg}")));
     }
     pub(super) fn output(&self, msg: String) {
-        let _ = self.send(Req::PushOutput(msg));
+        let _ = self.0.request(Req::PushOutput(msg));
     }
     pub(super) fn snapshot(&self) -> Result<Box<Document>, String> {
-        match self.send(Req::DocumentSnapshot)? {
-            Resp::Document(doc) => Ok(doc),
-            _ => Err("Не удалось прочитать чертёж".into()),
-        }
+        snapshot(self.0.as_ref())
     }
     pub(super) fn prepare(&self, s: &Sheet) -> Result<Vec<Block>, String> {
         prepare(self.snapshot()?.as_ref(), s)
+    }
+}
+pub(super) fn snapshot(sender: &dyn PluginRequestSender) -> Result<Box<Document>, String> {
+    match sender
+        .request(Req::DocumentSnapshot)
+        .map_err(|e| format!("Ошибка обмена с чертежом — {e:?}"))?
+    {
+        Resp::Document(doc) => Ok(doc),
+        Resp::Error(message) => Err(message),
+        _ => Err("Не удалось прочитать чертёж".into()),
     }
 }
 pub(super) fn prepare(doc: &Document, s: &Sheet) -> Result<Vec<Block>, String> {
@@ -174,16 +169,32 @@ pub(super) fn prepare(doc: &Document, s: &Sheet) -> Result<Vec<Block>, String> {
         .map(|&(id, origin, angle)| {
             let name = format!("ACAD_SPDS_TB_{id:02}");
             let existing = doc.block_records.get(&name).is_some();
-            let entities = if existing {
+            let (entities, note) = if existing {
                 let items: Vec<_> = doc.entities_in_block(&name).cloned().collect();
                 if !items.iter().any(
                     |e| matches!(e,E::AttributeDefinition(d) if d.tag=="ИДЕНТИФИКАТОР_НАДПИСИ"),
                 ) {
                     return Err(format!("Имя {name} занято другим блоком"));
                 }
-                items
+                // Сохраняем описание ранее вставленной формы при смене профиля.
+                let saved = doc.entities().find_map(|e| {
+                    let E::Insert(b) = e else { return None };
+                    if b.block_name != name {
+                        return None;
+                    }
+                    super::net::read(doc, e).map(|(_, raw)| raw)
+                });
+                let note = match saved.and_then(|v| v.split_once("|fln")) {
+                    Some((info, _)) => format!("{info}|fln{name}.dwg"),
+                    None => super::stamps::note(id)?,
+                };
+                (items, note)
+            } else if let Some(pair) = super::net::custom(id).and_then(|(path, note)| {
+                custom_template(path, &name).ok().map(|items| (items, note))
+            }) {
+                pair
             } else {
-                template(&name)?
+                (super::stamps::draw(id)?, super::stamps::note(id)?)
             };
             Ok(Block {
                 name,
@@ -191,6 +202,7 @@ pub(super) fn prepare(doc: &Document, s: &Sheet) -> Result<Vec<Block>, String> {
                 angle,
                 entities,
                 existing,
+                note,
             })
         })
         .collect()
@@ -269,9 +281,9 @@ pub(super) fn replace(
     s: &Sheet,
     p: Pt,
     old: &[E],
-) -> Result<Vec<Handle>, String> {
+) -> Result<(Vec<Handle>, Vec<String>), String> {
     if s.stamps.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
     let (layer, _) = super::net::appearance(host.document(), 1)?;
     let blocks = prepare(host.document(), s)?;
@@ -296,7 +308,8 @@ pub(super) fn replace(
             }
         }
     }
-    add(host, objects)
+    let notes = blocks.into_iter().map(|b| b.note).collect();
+    Ok((add(host, objects)?, notes))
 }
 
 fn write(
@@ -306,11 +319,7 @@ fn write(
     p: Pt,
     layer: &str,
 ) -> Result<(), String> {
-    let notes = s
-        .stamps
-        .iter()
-        .map(|(id, _, _)| super::net::note(*id))
-        .collect::<Result<Vec<_>, _>>()?;
+    let notes = blocks.iter().map(|b| b.note.clone()).collect();
     let objects = objects(host, s, blocks, p, layer, true)?;
     let ids = add(host, objects)?;
     if let Err(e) = super::net::attach(host, s, &ids, notes) {

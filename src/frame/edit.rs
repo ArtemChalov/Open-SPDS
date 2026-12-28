@@ -67,18 +67,13 @@ impl Revision {
         self.sheet
             .stamps
             .retain(|s| !old.iter().skip(1).any(|e| stamp_id(e) == Ok(s.0)));
-        let notes = self
-            .sheet
-            .stamps
-            .iter()
-            .map(|s| net::note(s.0))
-            .collect::<Result<Vec<_>, _>>()?;
-        if !notes.is_empty() {
+        if !self.sheet.stamps.is_empty() {
             let owner = old[0].common().owner_handle;
             if !paper::current(host).any(|e| e.common().handle == old[0].common().handle) {
                 return Err("Для замены штампа перейдите на лист рамки.".into());
             }
-            *added = blocks::replace(host, &self.sheet, self.origin, old)?;
+            let (handles, notes) = blocks::replace(host, &self.sheet, self.origin, old)?;
+            *added = handles;
             for ((s, h), note) in self.sheet.stamps.iter().zip(added.iter()).zip(notes) {
                 if host
                     .document()

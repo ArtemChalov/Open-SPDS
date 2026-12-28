@@ -1,12 +1,64 @@
-"""Проверка панели «Форматы» в изолированном профиле Open CAD Studio API 106."""
+"""Проверка панели «Форматы» в изолированном профиле Open CAD Studio без внешних шаблонов."""
 from pathlib import Path
 from functools import partial
 import xml.etree.ElementTree as ET
 import os
+import json
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from signs import check, run
 from compatibility import wait_graphics
+
+
+def check_tables(path):
+    """Проверяем содержимое ACAD_TABLE после DWG → DXF, без сторонних модулей."""
+    catalog = Path(__file__).resolve().parents[2] / "src/extra/formats/schedules.json"
+    data = json.loads(catalog.read_text(encoding="utf-8"))
+    tables = []
+    current = None
+    with path.open(encoding="utf-8") as lines:
+        for code, text in zip(lines, lines):
+            code, text = int(code), text.rstrip("\r\n")
+            if code == 0:
+                current = [] if text == "ACAD_TABLE" else None
+                if current is not None:
+                    tables.append(current)
+            elif current is not None:
+                current.append((code, text))
+
+    def origin(table):
+        tags = dict(table)
+        return float(tags[20]), float(tags[10])
+
+    assert len(tables) == len(data["forms"]) == 31
+    for table, form in zip(sorted(tables, key=origin), data["forms"]):
+        for key, code in (("columns", 142), ("rows", 141)):
+            dims = [round(float(v), 6) for k, v in table if k == code]
+            assert dims == [round(x, 6) for x in form[key]], (form["name"], key)
+        cells = []
+        for k, v in table:
+            if k == 171:
+                cells.append({})
+            if cells:
+                cells[-1][k] = v
+        assert len(cells) == len(form["rows"]) * len(form["columns"])
+        labels = {(r, c): value for r, c, value in form["labels"]}
+        spans = {}
+        for top, left, bottom, right in form["merged"]:
+            for r in range(top, bottom + 1):
+                for c in range(left, right + 1):
+                    spans[r, c] = (1, 1, 1)
+            spans[top, left] = (0, right - left + 1, bottom - top + 1)
+        for i, tags in enumerate(cells):
+            r, c = divmod(i, len(form["columns"]))
+            key = form["name"], r, c
+            assert tags.get(1, "") == labels.get((r, c), ""), key
+            assert tuple(int(tags[k]) for k in (173, 175, 176)) == spans.get((r, c), (0, 1, 1)), key
+            fmt = data["formats"][form["styles"][r][c]]
+            assert int(tags[170]) == fmt["align"] and float(tags[140]) == fmt["height"], key
+            for edge, k in enumerate((279, 275, 276, 278)):
+                assert int(tags[k]) == fmt["edges"][edge], key
+                assert int(tags[k + 10]) == (edge in fmt.get("hide", [])), key
 
 
 def scenario(out, fresh, act, start, field, submit, point, save, model, plot, edit, grips, verify, clear):
@@ -126,11 +178,6 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
     assert len(handles("Polyline")) == 1
     assert "Формат А3х3" in plot("QA-Multiple", 100, 1, [59000,0,90000,21000])
 
-    root = Path(os.environ["ProgramFiles"])/"Autodesk/ApplicationPlugins/SPDSExtension2022.bundle/Contents/Template"
-    if not (root/"Stamps/stamps.xml").is_file():
-        print("Проверки с локальной библиотекой СПДС пропущены")
-        return
-
     drawing()
     for cmd in ["LINE 0,0 600,400","LINE 0,400 600,0"]:
         act("run", cmd=cmd)
@@ -183,7 +230,8 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
     print("Замена, поворот, Undo и восстановление штампов OK", flush=True)
 
     drawing()
-    for i in range(20):
+    counts = [44, 29, 11, 12, 27, 18, 44, 29, 1, 4, 9, 3, 8, 18, 5, 2, 1, 4, 5, 1]
+    for i in range(len(counts)):
         start("STAMP")
         submit(f"stamp={i}")
         point((250*(i%4),350*(i//4)))
@@ -198,7 +246,10 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
     fresh(regular)
     save("QA-Stamps.dxf", settle=True)
     assert len(handles("Block Reference")) == 20
-    print("20 надписей OK", flush=True)
+    refs = [obj for obj in model().values()
+            if obj["space"] == "*Model_Space" and obj["type"] == "Block Reference"]
+    assert sorted(len(obj["attribute_children"]) for obj in refs) == sorted(counts)
+    print("20 stamps, 275 editable attributes OK", flush=True)
     if path := os.environ.get("SPDS_STAMPS_RETURNED"):
         import ezdxf
         def attributes(name):
@@ -224,6 +275,18 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
         mismatch=[k for k in original if original[k]!=got[k]]
         assert not mismatch,(len(mismatch),mismatch[:3],original[mismatch[0]],got[mismatch[0]])
         print("После AutoCAD совпали 20 надписей и",len(got)-20,"атрибутов",flush=True)
+    for i, handle in enumerate(handles("Block Reference")):
+        values = change(handle)
+        assert "group0_0" in values, list(values)
+        submit(f"stamp0_0=QA-{i + 1}")
+    reopen("QA-StampEdits")
+    edited = set()
+    for handle in handles("Block Reference"):
+        edited.add(change(handle)["group0_0"]["Fields"]["stamp0_0"]["Text"])
+        field("cancel")
+    assert edited == {f"QA-{i + 1}" for i in range(20)}
+    print("20 stamps edited and reopened OK", flush=True)
+
     drawing()
     for i in range(31):
         start("SCHEDULE")
@@ -231,7 +294,14 @@ def scenario(out, fresh, act, start, field, submit, point, save, model, plot, ed
         point((800*(i%4),350*(i//4)))
     reopen("QA-Schedules")
     assert len(handles("Table")) == 31
-    print("31 ведомость и штамп OK", flush=True)
+    check_tables(out / "QA-Schedules.dxf")
+    sizes = []
+    for handle in handles("Table"):
+        rows = change(handle)["matrix"]["Table"]
+        sizes.append(sum(map(len, rows)))
+        field("cancel")
+    assert len(sizes) == 31 and sum(sizes) == 834
+    print("31 native tables, 834 cells and 63 merges OK", flush=True)
     if path := os.environ.get("SPDS_TABLES_RETURNED"):
         import ezdxf
         def content(file):
@@ -260,4 +330,6 @@ if __name__ == "__main__":
             raise SystemExit("Для проверки экспорта стилей выберите новый каталог.")
         check(p, tmp, partial(scenario, out))
 
+    # Исключаем установленную на компьютере библиотеку и в Windows.
+    os.environ.pop("ProgramFiles", None)
     run(execute)

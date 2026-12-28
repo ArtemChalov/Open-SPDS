@@ -33,8 +33,17 @@ pub(super) fn profile(file: &str) -> Result<PathBuf> {
         .join(file))
 }
 
+// Дополнительные формы подключаются явно через каталог личного профиля.
+pub(crate) fn user_template(file: &str) -> Option<PathBuf> {
+    let path = profile("Templates").ok()?.join(file);
+    path.is_file().then_some(path)
+}
+
 #[cfg(windows)]
 pub(crate) fn template(file: &str) -> Option<PathBuf> {
+    if let Some(p) = user_template(file) {
+        return Some(p);
+    }
     [
         ("APPDATA", r"Autodesk\SPDS Extension"),
         (

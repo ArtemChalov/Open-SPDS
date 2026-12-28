@@ -1,9 +1,10 @@
-//! Форматы листов Autodesk SPDS Extension. Размеры задаются в миллиметрах.
+//! Форматы листов Open SPDS. Размеры задаются в миллиметрах.
 mod blocks;
 mod edit;
 mod export;
 pub(crate) mod links;
 pub(crate) mod paper;
+mod stamps;
 mod style_xml;
 pub(crate) mod styles;
 mod templates;
@@ -34,29 +35,40 @@ fn dimensions(size: usize, mt: usize) -> Result<(f64, f64), String> {
     let short = w.max(h) as f64;
     Ok(if w > h { (long, short) } else { (short, long) })
 }
-pub(crate) fn place_stamp(
-    host: &mut dyn HostApi,
-    id: u8,
-    p: Pt,
-    values: Values,
-) -> Result<(), String> {
-    let s = Sheet {
-        name: "",
-        w: 0.,
-        h: 0.,
-        scale: match values.get("scale") {
-            Some(V::Number(s)) => *s,
-            _ => 1.,
-        },
-        values,
-        stamps: vec![(id, [0.; 3], 0.)],
-    };
-    let drawing = Drawing(
-        host.plugin_request_sender()
-            .ok_or("Недоступен канал чертежа.")?,
-    );
-    let list = drawing.prepare(&s)?;
-    blocks::place(host, &s, &list, p, None)
+// Для отдельной надписи и надписи в составе рамки используем одну геометрию.
+// Подготовка выполняется один раз, до первого перемещения курсора.
+pub(crate) struct StampPlacement(Sheet, Vec<Block>);
+impl StampPlacement {
+    pub(crate) fn prepare(
+        sender: &dyn ocs_plugin_api::host::PluginRequestSender,
+        id: u8,
+        values: Values,
+    ) -> Result<Self, String> {
+        let s = Sheet {
+            name: "",
+            w: 0.,
+            h: 0.,
+            scale: match values.get("scale") {
+                Some(V::Number(s)) => *s,
+                _ => 1.,
+            },
+            values,
+            stamps: vec![(id, [0.; 3], 0.)],
+        };
+        let doc = blocks::snapshot(sender)?;
+        let list = blocks::prepare(&doc, &s)?;
+        Ok(Self(s, list))
+    }
+    pub(crate) fn preview(&self, p: Pt) -> Vec<PreviewWire> {
+        let mut wires = Vec::new();
+        for b in &self.1 {
+            b.preview(&self.0, p, &mut wires);
+        }
+        wires
+    }
+    pub(crate) fn place(self, host: &mut dyn HostApi, p: Pt) -> Result<(), String> {
+        blocks::place(host, &self.0, &self.1, p, None)
+    }
 }
 use blocks::{Block, Drawing};
 use ocs_plugin_api::dialog::{

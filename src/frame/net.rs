@@ -126,9 +126,13 @@ pub(super) fn pair(h: Handle, code: i32, raw: String) -> [DrawingChange; 2] {
         DrawingChange::Record(r)
     })
 }
-pub(super) fn note(id: u8) -> Result<String, String> {
-    let file = crate::extra::template("Stamps/stamps.xml")
-        .ok_or("Не найден каталог штампов stamps.xml.")?;
+pub(super) fn custom(id: u8) -> Option<(std::path::PathBuf, String)> {
+    let file = crate::extra::user_template("Stamps/stamps.xml")?;
+    let path = crate::extra::user_template(&format!("Stamps/ACAD_SPDS_TB_{id:02}.dwg"))?;
+    Some((path, custom_note(id, file).ok()?))
+}
+
+fn custom_note(id: u8, file: std::path::PathBuf) -> Result<String, String> {
     let data = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
     let xml = roxmltree::Document::parse(&data).map_err(|e| e.to_string())?;
     let node = xml
@@ -147,10 +151,8 @@ pub(super) fn note(id: u8) -> Result<String, String> {
     let name = get("Name")?;
     let side = node.attribute("Sidetype").ok_or("Нет стороны штампа.")?;
     let pt = node.attribute("Sidepoint").ok_or("Нет точки штампа.")?;
-    let path = file.with_file_name(format!("ACAD_SPDS_TB_{id:02}.dwg"));
     Ok(format!(
-        "iid{id}|cat{cat}|nam{name}|stiSPDS_ТВ_{id:02}|sid{side}|pnt{pt}|fln{}",
-        path.display()
+        "iid{id}|cat{cat}|nam{name}|stiSPDS_ТВ_{id:02}|sid{side}|pnt{pt}|flnACAD_SPDS_TB_{id:02}.dwg"
     ))
 }
 pub(super) fn slot(id: u8) -> usize {

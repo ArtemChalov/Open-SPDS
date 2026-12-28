@@ -105,7 +105,7 @@ def restore(fresh, act, start, field, submit, point, save, model, plot, edit, gr
     print("SPDS_FRAME, FORMAT_EDIT, TABLE: template and report loaded, DWG/DXF OK", flush=True)
 
     begin()
-    for i in range(3):
+    for i in (0, 15, 30):
         start("SCHEDULE")
         submit(f"template={i}")
         point((i * 200, 90))
@@ -165,7 +165,8 @@ def templates(folder, fresh, act, start, field, submit, point, save, model, plot
     start("LIBRARY")
     assert field("button=import")["values"]["body"]["Text"] == "Материал"
     submit()
-    assert start("SCHEDULE")["template"]["Choice"]["text"] == "Таблица 1"
+    start("SCHEDULE")
+    assert field("template=31")["values"]["template"]["Choice"]["text"] == "Таблица 1"
     submit()
     point((0, 0))
     clear()
@@ -175,7 +176,23 @@ def templates(folder, fresh, act, start, field, submit, point, save, model, plot
     fresh(save("catalog.dwg", settle=True))
     assert Counter(o["type"] for o in model().values() if o["space"] == "*Model_Space") == {
         "Table": 1, "Block Reference": 1}
-    print("Local DictionaryNET, TableNotes and Stamps XML/DWG OK", flush=True)
+
+    def stamps_in_model():
+        return [o["attribute_children"] for o in model().values()
+                if o["space"] == "*Model_Space" and o["type"] == "Block Reference"]
+
+    assert list(map(len, stamps_in_model())) == [1]
+    assert "namШтамп QA|" in save("personal.dxf", settle=True).read_text(encoding="utf-8")
+    # Валидный DWG без определения штампа не должен подменять встроенную форму.
+    fresh()
+    shutil.copyfile(folder / "TableNotes.dwg", stamps / "ACAD_SPDS_TB_00.dwg")
+    start("STAMP")
+    submit("stamp=0")
+    point((0, 100))
+    fresh(save("fallback.dwg", settle=True))
+    assert list(map(len, stamps_in_model())) == [44]
+    assert "namШтамп QA|" not in save("fallback.dxf", settle=True).read_text(encoding="utf-8")
+    print("Local DictionaryNET, TableNotes, Stamps XML/DWG and fallback OK", flush=True)
 
 
 def preferences(fresh, act, start, field, submit, point, save, model, plot, edit, grips, verify, clear):
@@ -257,7 +274,7 @@ def exercise(tmp, mode):
         env["APPDATA"] = str(tmp / "wrong")
     launch(restore)
     assert read(profile / "notes.json") == read(profile / "sheets.json") == []
-    folder = config / "Autodesk/SPDS Extension" if mode == "windows" else profile / "Templates"
+    folder = profile / "Templates"
     launch(partial(templates, folder))
     (profile / "styles.json").write_text(json.dumps([
         dict(name="QA", group=group, scale=2, layer="0", color=4, font=0, active=True)

@@ -21,7 +21,7 @@ use ocs_plugin_api::{
     ipc::protocol::PluginRequest,
 };
 use profile::profile;
-pub(crate) use profile::template;
+pub(crate) use profile::{template, user_template};
 use std::{cell::Cell, collections::HashMap, fs, sync::Mutex};
 use Cmd::*;
 type Result<T> = std::result::Result<T, String>;
@@ -149,6 +149,7 @@ fn form(c: Cmd, submit: &str) -> Form {
 struct Data {
     report: formats::report::Data,
     geometry: Vec<E>,
+    stamp: Option<crate::frame::StampPlacement>,
     grids: Vec<(String, formats::Grid)>,
     notes: Vec<notes::Note>,
     imports: Vec<notes::Note>,
@@ -295,8 +296,12 @@ impl InteractiveCommand for Dialog {
             return Reply::None;
         };
         if e.control_id == "edit_grid" {
-            return formats::edit_cells(self.op.as_mut().unwrap(), e.current_values)
-                .unwrap_or_else(hint);
+            return formats::edit_cells(
+                self.op.as_mut().unwrap(),
+                e.current_values,
+                self.sender.as_ref(),
+            )
+            .unwrap_or_else(hint);
         }
         if e.action == "submit" && e.control_id == "accept" {
             return crate::form::validate(e, |v| o.validate(&v));
@@ -333,13 +338,15 @@ impl InteractiveCommand for Dialog {
         o.v = v;
         match o.cmd {
             Library => return self.finish(),
-            Stamp | NewStamp | Table | Collect | Schedule => match formats::prepare(o) {
-                Ok(_) => (),
-                Err(msg) => {
-                    self.error(msg);
-                    return Step::Cancel;
+            Stamp | NewStamp | Table | Collect | Schedule => {
+                match formats::prepare(o, self.sender.as_ref()) {
+                    Ok(_) => (),
+                    Err(msg) => {
+                        self.error(msg);
+                        return Step::Cancel;
+                    }
                 }
-            },
+            }
             _ => (),
         }
         Step::NeedPoint

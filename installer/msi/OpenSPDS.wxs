@@ -1,0 +1,86 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="Open SPDS 0.9.0 RC3" Manufacturer="ArtemChalov" Language="1049"
+           Version="0.9.0.3" Scope="perUser" InstallerVersion="500"
+           UpgradeCode="8D43C0D2-10F0-4239-8E08-0DBC2E99AB0B"
+           ProductCode="E804FBB5-9048-4AF3-94A0-7DB166B8A39A">
+    <SummaryInformation Description="Open SPDS для Open CAD Studio 2026.53, API 108" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Уже установлена более новая версия Open SPDS." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/ArtemChalov/Open-SPDS" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/ArtemChalov/Open-SPDS/issues" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/ArtemChalov/Open-SPDS/releases" />
+
+    <!-- Remember the chosen directory during repair and uninstall, even if the
+         process environment no longer contains OCS_PLUGINS_DIR. -->
+    <Property Id="SAVEDROOT" Secure="yes">
+      <RegistrySearch Id="PreviousRoot" Root="HKCU" Key="Software\OpenSPDS\Installer"
+                      Name="PluginRoot" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="OCS_PLUGINS_DIR" Secure="yes" />
+    <Property Id="OCS_EDITOR_DIR" Secure="yes" />
+    <SetProperty Id="OCS_PLUGINS_DIR" Value="[%OCS_PLUGINS_DIR]" Before="AppSearch"
+                 Condition="NOT OCS_PLUGINS_DIR" />
+    <SetProperty Id="OCS_EDITOR_DIR" Value="[ProgramFiles64Folder]Open CAD Studio" Before="AppSearch"
+                 Condition="NOT OCS_EDITOR_DIR" />
+    <Property Id="OCS53">
+      <DirectorySearch Id="EditorFolder" Path="[OCS_EDITOR_DIR]" Depth="0">
+        <!-- MSI also compares the language at the exact minimum. Use the preceding version. -->
+        <FileSearch Id="Editor53" Name="OpenCADStudio.exe"
+                    MinVersion="2026.52.65535.65535" MaxVersion="2026.53.65535.65535" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="OCS_PLUGINS_DIR" Action="RestoreRoot" Value="[SAVEDROOT]" After="AppSearch"
+                 Condition="SAVEDROOT" />
+    <Property Id="INNOSETUP">
+      <DirectorySearch Id="LegacyDefault" Path="[AppDataFolder]OpenCADStudio\plugins\local.spds\uninstall" Depth="0">
+        <FileSearch Id="LegacyDefaultExe" Name="unins000.exe" />
+      </DirectorySearch>
+      <DirectorySearch Id="LegacyCustom" Path="[OCS_PLUGINS_DIR]\local.spds\uninstall" Depth="0">
+        <FileSearch Id="LegacyCustomExe" Name="unins000.exe" />
+      </DirectorySearch>
+    </Property>
+    <Launch Condition="Installed OR OCS53"
+            Message="Установите Open CAD Studio 2026.53. Для нестандартного пути задайте OCS_EDITOR_DIR при запуске msiexec." />
+    <Launch Condition="Installed OR NOT INNOSETUP"
+            Message="Обнаружена установка Open SPDS из EXE. Сначала удалите её через «Установленные приложения» Windows, затем запустите MSI." />
+
+    <StandardDirectory Id="AppDataFolder">
+      <Directory Id="OCSROOT" Name="OpenCADStudio">
+        <Directory Id="OCS_PLUGINS_DIR" Name="plugins">
+          <Directory Id="SPDSDIR" Name="local.spds">
+            <Directory Id="DOCS" Name="docs">
+              <Directory Id="ASSETDIR" Name="assets">
+                <Directory Id="CREDITS" Name="ocs" />
+              </Directory>
+              <Directory Id="TESTDOC" Name="tests">
+                <Directory Id="REPRO" Name="repro" />
+              </Directory>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Contents">
+      <Component Id="Plugin" Directory="SPDSDIR" Guid="E0623E3A-88B2-4FD3-BF03-A35640E896F5">
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Installer" Name="PluginRoot"
+                       Type="string" Value="[OCS_PLUGINS_DIR]" KeyPath="yes" />
+        <RemoveFile Id="OldDLL" Name="spds.dll" On="install" />
+        <RemoveFile Id="OldManifest" Name="plugin.toml" On="install" />
+        <File Id="Library" Source="dist\local.spds\spds.dll" />
+        <File Id="Manifest" Source="dist\local.spds\plugin.toml" />
+        <RemoveFolder Id="SPDSDIR" On="uninstall" />
+        <RemoveFolder Id="OCS_PLUGINS_DIR" Directory="OCS_PLUGINS_DIR" On="uninstall" />
+        <RemoveFolder Id="OCSROOT" Directory="OCSROOT" On="uninstall" />
+      </Component>
+      <?include Documents.wxi ?>
+    </ComponentGroup>
+    <Feature Id="OpenSPDS" Title="Open SPDS" Level="1">
+      <ComponentGroupRef Id="Contents" />
+    </Feature>
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.SupportDir)\License.rtf" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="В Open CAD Studio 2026.53 откройте PLUGINS, подтвердите загрузку local.spds и перезапустите редактор при необходимости." />
+  </Package>
+</Wix>

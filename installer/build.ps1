@@ -1,10 +1,20 @@
 #Requires -Version 7.0
-param([string]$Compiler = 'ISCC.exe')
+param(
+    [string]$Compiler = 'ISCC.exe',
+    [switch]$Msi,
+    [string]$Wix = 'wix.exe',
+    [string]$WixUI
+)
 
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
-    $iscc = (Get-Command $Compiler -CommandType Application).Source
+    if ($Msi) {
+        $wixTool = (Get-Command $Wix -CommandType Application).Source
+        $ui = (Resolve-Path -LiteralPath $WixUI).Path
+    } else {
+        $iscc = (Get-Command $Compiler -CommandType Application).Source
+    }
     & ./build.ps1
     $json = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc
     if ($LASTEXITCODE) { throw 'cargo metadata failed' }
@@ -54,13 +64,32 @@ try {
     $sep = [Environment]::NewLine * 2
     $entries -join ($sep + ('-' * 76) + $sep) | Set-Content 'dist/THIRD-PARTY-NOTICES.txt' -Encoding utf8
 
-    & $iscc '/Qp' "/DPluginVersion=$version" "/DFileVersion=$fileVersion" "$PSScriptRoot/OpenSPDS.iss"
-    if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
-    $exe = Get-Item "dist/Open-SPDS-$version-OpenCADStudio-2026.53-x64-Setup.exe"
-    foreach ($file in $exe, (Get-Item 'dist/local.spds/spds.dll')) {
+    if ($Msi) {
+        # The ProductCode identifies this specific version. Keep UpgradeCode on future releases.
+        if ($version -ne '0.9.0-rc.3') { throw 'Update MSI ProductCode, version and compatibility checks first' }
+        $work = New-Item -ItemType Directory -Force -Path 'target/msi'
+        $repo = (Get-Location).Path
+        $artifact = "$repo/dist/Open-SPDS-$version-OpenCADStudio-2026.53-x64.msi"
+        Push-Location $work.FullName
+        try {
+            python "$PSScriptRoot/msi/documents.py" $repo
+            if ($LASTEXITCODE) { throw 'MSI documentation failed' }
+            & $wixTool build -arch x64 -culture ru-RU -ext $ui -b $repo -i $work.FullName `
+                -d "SupportDir=$($work.FullName)" -pdbtype none -o $artifact "$PSScriptRoot/msi/OpenSPDS.wxs"
+            if ($LASTEXITCODE) { throw 'WiX compilation failed' }
+        } finally {
+            Pop-Location
+        }
+    } else {
+        & $iscc '/Qp' "/DPluginVersion=$version" "/DFileVersion=$fileVersion" "$PSScriptRoot/OpenSPDS.iss"
+        if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
+        $artifact = "dist/Open-SPDS-$version-OpenCADStudio-2026.53-x64-Setup.exe"
+    }
+    $setup = Get-Item $artifact
+    foreach ($file in $setup, (Get-Item 'dist/local.spds/spds.dll')) {
         $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
         $line = "$hash  $($file.Name)"
-        if ($file -eq $exe) { $line | Set-Content "$($exe.FullName).sha256" -Encoding ascii }
+        if ($file -eq $setup) { $line | Set-Content "$($setup.FullName).sha256" -Encoding ascii }
         $line
     }
 } finally {

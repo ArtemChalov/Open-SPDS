@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import uuid
+import xml.etree.ElementTree as ET
 
 import ezdxf
 
@@ -95,11 +96,14 @@ def signature(e):
         if e.dimtype == 5:
             attrs["defpoint4"] = attr("defpoint4")
         attrs["overrides"] = tuple((t.code, t.value) for t in e.get_xdata("ACAD"))
-        # Анонимный блок редактор строит сам. Сравниваем видимое значение и высоту.
+        # Open CAD Studio #6070. У TEXT и MTEXT с одной точкой привязки различается центрирование.
         label, = e.get_geometry_block().query("TEXT MTEXT")
+        assert label.dxftype() == "MTEXT", (e.dxf.handle, label.dxftype())
         text = label.dxf.text.removeprefix(r"\A1;").replace(r"\U+00B0", "°")
-        height = label.dxf.height if label.dxftype() == "TEXT" else label.dxf.char_height
-        attrs["label"] = (text, height)
+        angle = math.radians(label.get_rotation())
+        attrs["label"] = (text, label.dxf.char_height, label.dxf.style,
+                          label.dxf.attachment_point, tuple(label.dxf.insert),
+                          math.cos(angle), math.sin(angle))
     return attrs
 
 
@@ -137,6 +141,25 @@ def compare(reference, candidate):
     print("31/31", sum(map(len, actual.values())), "entities OK")
 
 
+def compare_labels(expected, actual):
+    """Сравниваем подписи в мм, независимо от порядка примитивов в SVG."""
+    assert expected.keys() == actual.keys(), expected.keys() ^ actual.keys()
+    offsets = []
+    for key, points in expected.items():
+        remaining = actual[key].copy()
+        assert len(points) == len(remaining), key
+        for p in points:
+            q = min(remaining, key=lambda pt: math.dist(p, pt))
+            remaining.remove(q)
+            distance = math.dist(p, q)
+            # У этих размеров в эталонном MTEXT есть код выравнивания \A1;
+            # В 2026.53 разница в начале надписи достигает 0,006 мм на А3.
+            limit = 0.006 if key[0] in {"5000.00", "10000.00", "15000.00", "90°"} else 0
+            assert distance <= limit + 1e-9, (key, p, q, distance)
+            offsets.append(distance)
+    print(f"A3 1:100 SVG labels {len(offsets)}, max offset {max(offsets):.4f} mm")
+
+
 def scenario(proc, tmp):
     source, ref = map(lambda arg: Path(arg).resolve(), sys.argv[2:4])
     output = Path(os.environ["SPDS_QA_OUTPUT"]).resolve()
@@ -164,6 +187,23 @@ def scenario(proc, tmp):
         wait_graphics(send)
         return send("state", protocol=1)["document_id"]
 
+    def plot_labels(folder):
+        # Один редактор и одно окно печати для эталона и заново открытого DWG.
+        path = folder / "Large.svg"
+        wait_graphics(send)
+        act("plot", path=str(path), layout="Model", paper="A3", orientation="Landscape",
+            area="window", window=[-5500, -7900, 27000, 19700], center=True, scale="1:100")
+        labels = defaultdict(list)
+        for e in ET.parse(path).iter("{http://www.w3.org/2000/svg}text"):
+            x, y = e.attrib["x"], e.attrib["y"]
+            transform = e.get("transform", "")
+            if transform:
+                # Поворот должен происходить вокруг начала этой же надписи.
+                assert transform.startswith("rotate(") and transform.endswith(f" {x} {y})"), transform
+            labels[e.text, transform.removeprefix("rotate(").split(" ")[0], e.get("font-size")].append((float(x), float(y)))
+        assert {"10000.00", "15000.00", "90°"} <= {key[0] for key in labels}
+        return labels
+
     def digest():
         return [hashlib.sha256((folder / (stem + ".dwg")).read_bytes()).digest()
                 for folder in (source, ref) for stem in STEMS]
@@ -175,6 +215,8 @@ def scenario(proc, tmp):
     for stem in STEMS:
         doc = opened(ref / (stem + ".dwg"))
         save(oracle / (stem + ".dxf"))
+        if stem == "Large":
+            expected = plot_labels(oracle)
         doc = opened(source / (stem + ".dwg"))
         original = owners(save(output / (stem + "-source.dxf")))
         assert len(original) == (6 if stem == "Large" else 25)
@@ -191,6 +233,9 @@ def scenario(proc, tmp):
         print(stem, "Undo OK", flush=True)
         doc = opened(dwg)
         save(output / (stem + ".dxf"))
+        if stem == "Large":
+            actual = plot_labels(output)
+            compare_labels(expected, actual)
     assert seen == CODES and digest() == initial
     compare(oracle, output)
 

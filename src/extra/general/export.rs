@@ -129,16 +129,11 @@ impl Summary {
         let mut native = vec![];
         let mut changes = vec![];
         let mut remove = vec![];
-        let mut model = false;
         for &id in &self.owners {
             let h = format!("{:X}", id.value());
             let e = doc.get_entity(id).ok_or(STALE)?;
             let g = display::spds_graphics(&Default::default(), None, doc, e, None).ok_or(BAD)?;
             let mut template = shapes.remove(&h).ok_or(STALE)?;
-            model |= template
-                .space
-                .as_deref()
-                .is_some_and(|s| s.eq_ignore_ascii_case("Model"));
             template.handle = None;
             template.xdata.clear();
             template.records.clear();
@@ -291,31 +286,12 @@ impl Summary {
         let count = changes.len() + native.len();
         changes.extend(remove);
         if changes.len() > ocs_plugin_api::ops::MAX_WRITE_ITEMS {
-            return Err("Превышен лимит одной записи API 107. Экспорт не выполнен.".into());
+            return Err("Превышен лимит одной записи API. Экспорт не выполнен.".into());
         }
-        // В API 107 при активном PSPACE даже явный space="Model" получает
-        // текущий лист. Готовим данные до переключения, возвращаем лист
-        // как при успехе, так и при отказе записи. В MSPACE переход не нужен.
-        use ocs_plugin_api::host::TableOperation::LayoutSetCurrent;
-        let sheet = paper::active(host)
-            .filter(|_| model)
-            .map(|l| l.name.clone());
-        // Снимок для Undo должен содержать пространство, из которого вызван экспорт.
+        // Open CAD Studio #6069. drawing.write учитывает space, а add_entities
+        // учитывает owner_handle даже при записи в модель из пространства листа.
         host.begin_undo_group(LABEL);
-        let result = (|| {
-            if sheet.is_some() {
-                host.table_operation(LayoutSetCurrent {
-                    name: "Model".into(),
-                })?;
-            }
-            let result = write_parts(host, native, changes);
-            if let Some(name) = sheet {
-                if let Err(e) = host.table_operation(LayoutSetCurrent { name: name.clone() }) {
-                    host.push_error(&format!("Не удалось вернуться на лист «{name}»: {e}"));
-                }
-            }
-            result
-        })();
+        let result = write_parts(host, native, changes);
         host.end_undo_group();
         result?;
         let _ = host.set_selection(&[]);

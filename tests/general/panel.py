@@ -317,10 +317,15 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
     assert not records(sheet)
     doc = ezdxf.readfile(sheet)
     assert doc.header["$TILEMODE"] == 0 and doc.layouts.active_layout().name == "Проверка"
-    for name, count in (("Model", 2), ("Проверка", 1)):
-        assert len(doc.layouts.get(name).query("HATCH")) == count
-    for name, count in (("Model",2),("Проверка",1)):
-        assert sum(t.dxf.text=="Марка" for t in doc.layouts.get(name).query("TEXT")) == count
+
+    def check_spaces(document):
+        # HATCH передаётся через add_entities, TEXT через drawing.write.
+        for name, count in (("Model", 2), ("Проверка", 1)):
+            layout = document.layouts.get(name)
+            assert len(layout.query("HATCH")) == count, name
+            assert sum(t.dxf.text == "Марка" for t in layout.query("TEXT")) == count, name
+
+    check_spaces(doc)
     act("undo")
     check_viewport(1)
     assert read("spaces-undo") == data
@@ -359,10 +364,29 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
     # Undo откатывает объекты, режим редактирования на той же вкладке сохраняется.
     check_viewport(2)
     assert read("viewport-undo") == data
+    act("redo")
+    wait_graphics(act)
+    check_viewport(2)
+    redo = save("viewport-redo.dxf", settle=True)
+    assert not records(redo)
+    check_spaces(ezdxf.readfile(redo))
+
+    # После Undo остались в MSPACE. Повторный запуск в этом режиме
+    # должен сохранить и активный вид, и владельцев примитивов.
+    act("undo")
+    check_viewport(2)
+    assert read("viewport-again") == data
+    export()
+    check_viewport(2)
+    mspace = save("mspace-export.dxf", settle=True)
+    assert not records(mspace)
+    check_spaces(ezdxf.readfile(mspace))
+
     fresh(viewport_export)
     reopened = save("viewport-reopened.dxf", settle=True)
     assert not records(reopened)
     drawing = ezdxf.readfile(reopened)
+    check_spaces(drawing)
     layout = drawing.layouts.get("Проверка")
     assert drawing.header["$TILEMODE"] == 0 and drawing.layouts.active_layout().name == layout.name
     active = drawing.entitydb[layout.dxf.viewport_handle]
@@ -377,7 +401,7 @@ def scenario(fresh, act, start, field, submit, point, save, model, plot, edit, g
 
     for name in ("Model", "Проверка"):
         assert primitives(drawing, name) == primitives(doc, name)
-    print("Export: PSPACE without viewport, MSPACE 1:100, cancel, Undo and saved viewport OK", flush=True)
+    print("Export: PSPACE without viewport, MSPACE 1:100, cancel, Undo/Redo and saved viewport OK", flush=True)
 
     fresh()
     act("run",cmd="SETVAR INSUNITS 4")

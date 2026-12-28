@@ -577,7 +577,7 @@ impl Sign {
         }
         Self::fits(&g)
             .then_some(())
-            .ok_or_else(|| "Превышен объём графики API 107.".into())
+            .ok_or_else(|| "Превышен объём графики API.".into())
     }
     pub(super) fn fits(g: &Value) -> bool {
         g["parts"]

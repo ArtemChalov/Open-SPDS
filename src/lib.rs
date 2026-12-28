@@ -359,7 +359,7 @@ fn release_ribbon_has_only_tested_commands() {
 
 #[test]
 fn release_manifest_matches_binary() {
-    assert_eq!(MANIFEST.api_version.major, 107);
+    assert_eq!(MANIFEST.api_version.major, 108);
     assert_eq!(ApiVersion::CURRENT.major, MANIFEST.api_version.major);
     let manifest = include_str!("../plugin.toml");
     for expected in [

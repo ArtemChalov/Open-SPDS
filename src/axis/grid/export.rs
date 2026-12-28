@@ -54,6 +54,7 @@ impl Grid {
         owner: Handle,
         parts: &mut Vec<Value>,
         native: &mut Vec<E>,
+        pictures: &mut picture::Pictures,
     ) -> Result<(), String> {
         for i in [1, 0] {
             for j in 0..self.rows[i].len() {
@@ -77,8 +78,10 @@ impl Grid {
                     doc.text_styles
                         .iter()
                         .find(|t| t.handle == s.dimtxsty_handle)
+                        .or_else(|| doc.text_styles.get(&s.dimtxsty))
                 })
                 .and_then(|s| fonts.iter().find(|f| f.name == s.name));
+            let geom = picture::Geometry::new(doc, style, font, k, angular);
             let mut add = |a: f64, b: f64, distance: f64| {
                 let mid = (a + b) * 0.5;
                 let d = distance * k;
@@ -133,6 +136,9 @@ impl Grid {
                 base.common
                     .extended_data
                     .add_record(overrides(style, k, angular));
+                if let Some(geom) = &geom {
+                    pictures.prepare(native.len(), &dim, geom, &label, ink);
+                }
                 native.push(E::Dimension(Box::new(dim)));
             };
             if d.chain {

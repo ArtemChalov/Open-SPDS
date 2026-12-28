@@ -4,7 +4,7 @@
 
 ## Signing status
 
-The Windows files in [0.9.0 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.3) are **unsigned**. Open SPDS is seeking approval for the SignPath Foundation program. No certificate, approval or endorsement is implied. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
+The Windows files in [0.9.1 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.1-rc.3) are **unsigned**. Open SPDS is seeking approval for the SignPath Foundation program. No certificate, approval or endorsement is implied. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
 
 The following credit applies only to future releases explicitly marked as signed under this program.
 

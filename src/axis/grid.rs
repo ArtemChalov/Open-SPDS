@@ -9,6 +9,7 @@ use std::f64::consts::{PI, TAU};
 mod dialog;
 mod draw;
 mod export;
+pub(crate) mod picture;
 mod properties;
 pub(crate) mod styles;
 pub(super) use dialog::{dispatch, edit};
@@ -17,7 +18,8 @@ pub(crate) use properties::{edit_property, section};
 const RECT: &str = "spds.net.axislinegrid";
 const POLAR: &str = "spds.net.axisarcgrid";
 const INVALID_GRID: &str = "Проверьте шаги осей, марки и параметры массива.";
-const LIMIT:&str="Оформление массива превышает лимит графики API. Уменьшите число осей или отключите размеры.";
+const LIMIT: &str =
+    "Оформление массива превышает лимит графики API. Уменьшите число осей или отключите размеры.";
 const FAMILIES: [&str; 2] = ["spdsnetalgvg", "spdsnetalghg"];
 pub(crate) fn title(polar: bool) -> &'static str {
     if polar {

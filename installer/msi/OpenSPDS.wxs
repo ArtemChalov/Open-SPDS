@@ -1,8 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Open SPDS" Manufacturer="ArtemChalov" Language="1049"
-           Version="0.9.0.3" Scope="perUser" InstallerVersion="500"
+           Version="0.9.1.3" Scope="perUser" InstallerVersion="500"
            UpgradeCode="8D43C0D2-10F0-4239-8E08-0DBC2E99AB0B"
-           ProductCode="E804FBB5-9048-4AF3-94A0-7DB166B8A39A">
+           ProductCode="237E1BA1-533D-482A-940E-FCCC9E871E5D">
     <SummaryInformation Description="Open SPDS для Open CAD Studio 2026.53, API 108" />
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="Уже установлена более новая версия Open SPDS." />

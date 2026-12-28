@@ -1,7 +1,7 @@
 //! Разложение графики только распознанных владельцев в их исходном пространстве.
 //! Никаких SAVE, SAVEAS или действий с файловой системой.
 use super::*;
-use crate::tools::metrics::Font;
+use crate::{axis::grid::picture::Pictures, tools::metrics::Font};
 use ocs_plugin_api::{
     drawing::{read_drawing, DrawingChange, DrawingObject, DrawingQuery, Shape},
     host::document::acadrust::{
@@ -127,6 +127,7 @@ impl Summary {
         let doc = host.document();
         let fonts = Font::for_doc(doc);
         let mut native = vec![];
+        let mut pictures = Pictures::default();
         let mut changes = vec![];
         let mut remove = vec![];
         for &id in &self.owners {
@@ -154,6 +155,7 @@ impl Summary {
                         e.common().owner_handle,
                         &mut parts,
                         &mut native,
+                        &mut pictures,
                     )?;
                 }
             }
@@ -291,7 +293,7 @@ impl Summary {
         // Open CAD Studio #6069. drawing.write учитывает space, а add_entities
         // учитывает owner_handle даже при записи в модель из пространства листа.
         host.begin_undo_group(LABEL);
-        let result = write_parts(host, native, changes);
+        let result = write_parts(host, native, pictures, changes);
         host.end_undo_group();
         result?;
         let _ = host.set_selection(&[]);
@@ -322,12 +324,18 @@ fn enter_model_viewport(host: &mut dyn HostApi) {
     }
 }
 
-fn write_parts(host: &mut dyn HostApi, native: Vec<E>, changes: Vec<DrawingChange>) -> Result<()> {
+fn write_parts(
+    host: &mut dyn HostApi,
+    mut native: Vec<E>,
+    pictures: Pictures,
+    changes: Vec<DrawingChange>,
+) -> Result<()> {
     // WIPEOUT и DIMENSION отсутствуют в drawing::Shape. Добавляем их
     // перед контурами в той же группе Undo, с проверкой каждой вставки.
     if native.is_empty() {
         source::write(host, LABEL, changes, &[])?;
     } else {
+        let blocks = pictures.create(host, &mut native)?;
         let expected = native.len();
         let added = host.add_entities(native);
         let ok = added.len() == expected && added.iter().all(|h| !h.is_null());
@@ -336,10 +344,12 @@ fn write_parts(host: &mut dyn HostApi, native: Vec<E>, changes: Vec<DrawingChang
         } else {
             Err(BAD.into())
         };
-        if result.is_err() {
+        if let Err(error) = result {
             host.remove_entities(added.into_iter().filter(|h| !h.is_null()).collect());
+            blocks.remove(host);
+            return Err(error);
         }
-        result?;
+        blocks.finish(host, &added);
     }
     Ok(())
 }

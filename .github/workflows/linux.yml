@@ -64,6 +64,12 @@ jobs:
           export SPDS_OCS_EXE="$RUNNER_TEMP/squashfs-root/AppRun"
           cd "$GITHUB_WORKSPACE"
           timeout 150 xvfb-run -a python3 -u tests/compatibility.py "$RUNNER_TEMP/custom/local.spds"
+      - name: Check personal templates, styles and DWG after a restart without APPDATA
+        run: |
+          export SPDS_OCS_EXE="$RUNNER_TEMP/squashfs-root/AppRun"
+          pkg="$RUNNER_TEMP/custom/local.spds"
+          timeout 240 xvfb-run -a python3 -u tests/formats/profiles.py "$pkg"
+          timeout 90 xvfb-run -a python3 -u tests/level_align.py "$pkg"
       - name: Run Rust tests
         run: cargo +stable test --release --locked
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

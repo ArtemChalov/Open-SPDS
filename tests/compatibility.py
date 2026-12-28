@@ -93,8 +93,13 @@ def run(check):
             (tmp / directory).mkdir()
         shutil.copytree(package, tmp / "bundled" / "local.spds")
         env = dict(os.environ, OCS_PLUGINS_DIR=str(tmp / "plugins"),
-                   OCS_BUNDLED_PLUGINS_DIR=str(tmp / "bundled"), APPDATA=str(tmp / "profile"),
-                   LOCALAPPDATA=str(tmp / "local"))
+                   OCS_BUNDLED_PLUGINS_DIR=str(tmp / "bundled"))
+        if os.name == "nt":
+            env.update(APPDATA=str(tmp / "profile"), LOCALAPPDATA=str(tmp / "local"))
+        else:
+            for name in ("APPDATA", "LOCALAPPDATA", "ProgramFiles"):
+                env.pop(name, None)
+            env.update(HOME=str(tmp / "local"), XDG_CONFIG_HOME=str(tmp / "profile"))
         with subprocess.Popen([EXE, "--serve"], env=env, encoding="utf-8",
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
             try:

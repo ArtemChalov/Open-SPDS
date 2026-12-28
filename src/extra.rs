@@ -2,6 +2,7 @@
 mod formats;
 mod general;
 mod notes;
+mod profile;
 pub(crate) mod style;
 pub(crate) use crate::ribbon::formats::Kind as Cmd;
 use crate::{
@@ -19,7 +20,9 @@ use ocs_plugin_api::{
     },
     ipc::protocol::PluginRequest,
 };
-use std::{cell::Cell, collections::HashMap, fs, path::PathBuf, sync::Mutex};
+use profile::profile;
+pub(crate) use profile::template;
+use std::{cell::Cell, collections::HashMap, fs, sync::Mutex};
 use Cmd::*;
 type Result<T> = std::result::Result<T, String>;
 pub(crate) const APP: &str = "OPEN_SPDS";
@@ -27,26 +30,6 @@ const APPLY: &str = "SPDS_FORMATS_APPLY";
 const X: P = P(1., 0.);
 const Y: P = P(0., 1.);
 const EPS: f64 = 1e-7;
-pub(crate) fn template(file: &str) -> Option<PathBuf> {
-    [
-        ("APPDATA", r"Autodesk\SPDS Extension"),
-        (
-            "ProgramFiles",
-            r"Autodesk\ApplicationPlugins\SPDSExtension2022.bundle\Contents\Template",
-        ),
-    ]
-    .into_iter()
-    .filter_map(|(var, dir)| std::env::var_os(var).map(|p| PathBuf::from(p).join(dir).join(file)))
-    .find(|p| p.is_file())
-}
-fn profile(file: &str) -> Result<PathBuf> {
-    Ok(
-        PathBuf::from(std::env::var_os("APPDATA").ok_or("Недоступен профиль Windows.")?)
-            .join("OpenCADStudio")
-            .join("OpenSPDS")
-            .join(file),
-    )
-}
 pub(crate) fn load<T: serde::de::DeserializeOwned + Default>(name: &str) -> Result<T> {
     let p = profile(name)?;
     match fs::read(&p) {

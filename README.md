@@ -1,10 +1,10 @@
 # Open SPDS
 
-**0.9.0 RC3 · Open CAD Studio 2026.53 · Plugin API 108 · Windows x64**
+**0.9.0 RC3 · Open CAD Studio 2026.53 · Plugin API 108 · Windows x64 · Linux x86_64 и ARM64**
 
 Open SPDS помогает оформлять строительные чертежи в [Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio). Плагин создаёт прямые и дуговые оси, прямоугольные и полярные массивы осей, семь видов выносок, отметки уровня на плане и разрезе, девять видов обозначений, виды, разрезы, обрывы, соединения, граничные формы, рамки листов, штампы и таблицы. Оформление можно менять у отдельных объектов или у всей группы через палитру свойств и редактор стилей.
 
-[**Скачать установщик Open SPDS 0.9.0 RC3 (.exe)**](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.9.0-rc.3/Open-SPDS-0.9.0-rc.3-OpenCADStudio-2026.53-x64-Setup.exe) · [SHA-256](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.9.0-rc.3/Open-SPDS-0.9.0-rc.3-OpenCADStudio-2026.53-x64-Setup.exe.sha256) · [Установка и обновление](#установка) · [Описание RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.3)
+Установочные файлы и контрольные суммы находятся в разделе **Assets** на странице [релиза RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.3). Выберите файл для своей системы и архитектуры. [Установка и обновление](#установка)
 
 [0.9.0 RC2 для API 107](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.2) · [0.8.0 RC1 для API 107](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.8.0-rc.1) · [0.5.3-dev для API 104](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.5.3-dev) · [0.2.24-beta для API 100](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.24-beta) · [0.2.20 для API 93](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.2.20) · [Сообщить об ошибке](https://github.com/ArtemChalov/Open-SPDS/issues)
 
@@ -126,8 +126,10 @@ Open SPDS помогает оформлять строительные черт�
 
 ## Установка
 
+### Windows x64
+
 1. Установите [Open CAD Studio 2026.53 для Windows x64](https://github.com/HakanSeven12/OpenCADStudio/releases/tag/v2026.53). Редактор поставляется отдельно. Сохраните чертежи и закройте редактор.
-2. Запустите [установщик RC3](https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.9.0-rc.3/Open-SPDS-0.9.0-rc.3-OpenCADStudio-2026.53-x64-Setup.exe) от имени обычного пользователя. Если редактор находится в нестандартной папке, укажите его `OpenCADStudio.exe`. Мастер проверит версию редактора.
+2. В разделе **Assets** выберите файл с окончанием `-Setup.exe`. Запустите его от имени обычного пользователя. Если редактор находится в нестандартной папке, укажите его `OpenCADStudio.exe`. Мастер проверит версию редактора.
 3. Подтвердите установку. Для первой установки и обновления используется один EXE. Он заменит прежние `spds.dll` и `plugin.toml` в папке `%APPDATA%\OpenCADStudio\plugins\local.spds`, включая файлы из распакованного архива RC2. Документация и лицензии находятся в подпапке `docs`.
 4. Запустите Open CAD Studio. Подтвердите загрузку новой DLL в менеджере плагинов (команда `PLUGINS`) и перезапустите редактор, если он попросит. Установщик не изменяет `plugin.lock.json`. Для новой версии DLL редактор может запросить повторное подтверждение.
 5. Откройте **Open SPDS → Общие → О программе**. Должны отображаться `0.9.0-rc.3` и `Plugin API 108`.
@@ -137,6 +139,20 @@ Open SPDS помогает оформлять строительные черт�
 **Удаление.** В разделе «Установленные приложения» Windows выберите «Open SPDS (Open CAD Studio 2026.53)». Для удаления из конкретного профиля используйте `local.spds\uninstall\unins000.exe`. Удаление не восстанавливает старую версию.
 
 **Предыдущая версия.** Для редактора [33c05e5](https://github.com/HakanSeven12/OpenCADStudio/commit/33c05e52559605b5f6481fcbd7930f6d60ec2b51) с API 107 доступен [архив RC2](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.0-rc.2). Разделите профили, если используете оба редактора.
+
+### Linux
+
+Используйте AppImage Open CAD Studio 2026.53. Для первой установки и обновления закройте редактор. В разделе **Assets** выберите архив по выводу `uname -m`. Для x86_64 нужен файл с окончанием `linux-x86_64.tar.gz`, для ARM64 — `linux-aarch64.tar.gz`.
+
+В каталоге с архивом выполните от обычного пользователя
+
+```bash
+pkg="Open-SPDS-0.9.0-rc.3-OpenCADStudio-2026.53-linux-$(uname -m)"
+tar -xzf "$pkg.tar.gz"
+bash "$pkg/install.sh"
+```
+
+Скрипт проверяет архитектуру и контрольные суммы. Он обновляет `libspds.so` и `plugin.toml` в `~/.config/OpenCADStudio/plugins/local.spds`. Если задана `XDG_CONFIG_HOME`, она заменяет `~/.config`. Приоритет у `OCS_PLUGINS_DIR`. Запустите редактор, подтвердите загрузку расширения через `PLUGINS` и при необходимости перезапустите редактор. Для удаления закройте редактор и удалите только эти два файла из папки расширения.
 
 ## Что на ленте
 
@@ -230,7 +246,7 @@ Open SPDS не связан с правообладателями упомяну
 
 В **0.5** добавлены виды и разрезы. В **0.4** появились обозначения. Ветка версий **0.1** посвящена отметкам уровня. В **0.2** добавлены оси и их массивы. Ветка **0.3** добавляет выноски и их стили. Остальные инструменты будут добавляться после проверки по эталонным сценариям.
 
-Для сборки нужны Rust stable с целью `x86_64-pc-windows-msvc`, средства сборки C++ для Visual Studio и Windows SDK. В PowerShell из корня проекта выполните
+Для сборки под Windows нужны Rust stable с целью `x86_64-pc-windows-msvc`, средства сборки C++ для Visual Studio и Windows SDK. В PowerShell из корня проекта выполните
 
 ```powershell
 .\build.ps1
@@ -246,10 +262,12 @@ Open SPDS не связан с правообладателями упомяну
 
 Можно задать полный путь через `-Compiler`. Скрипт выполняет сборку плагина, тесты Rust, формирует уведомления о лицензиях зависимостей и создаёт установщик с контрольной суммой в `dist`.
 
+Для Linux выполните `bash installer/linux/build.sh` из корня проекта в среде с Rust stable, Python 3.9 или новее и GNU tar. Скрипт создаёт архив для текущей архитектуры в `dist`.
+
 ## Лицензии
 
 Собственный исходный код Open SPDS, включая тесты и сценарии сборки, доступен по одной из двух лицензий на ваш выбор — [GNU GPL версии 3](LICENSE) или [MIT](LICENSE-MIT) (`GPL-3.0-only OR MIT`). Этот выбор распространяется только на код, права на который принадлежат авторам Open SPDS.
 
-Готовый плагин `spds.dll` в целом распространяется по [GNU GPL версии 3](LICENSE) (`GPL-3.0-only`). Он включает [Plugin API Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio/blob/00bae91ee441fcfe8d8dc4e53e981376444af843/crates/ocs_plugin_api/Cargo.toml) и [штатные значки](assets/ocs/NOTICE.txt). Для разбиения контуров используется [iOverlay](https://github.com/iShape-Rust/iOverlay) под лицензией MIT или Apache-2.0. Скрипт `assets/measure_fonts.py` извлекает числовые метрики штриховых шрифтов из открытых исходников Open CAD Studio v2026.52.
+Готовый плагин (`spds.dll` или `libspds.so`) в целом распространяется по [GNU GPL версии 3](LICENSE) (`GPL-3.0-only`). Он включает [Plugin API Open CAD Studio](https://github.com/HakanSeven12/OpenCADStudio/blob/00bae91ee441fcfe8d8dc4e53e981376444af843/crates/ocs_plugin_api/Cargo.toml) и [штатные значки](assets/ocs/NOTICE.txt). Для разбиения контуров используется [iOverlay](https://github.com/iShape-Rust/iOverlay) под лицензией MIT или Apache-2.0. Скрипт `assets/measure_fonts.py` извлекает числовые метрики штриховых шрифтов из открытых исходников Open CAD Studio v2026.52.
 
-Сторонние компоненты сохраняют свои лицензии. Уведомления о них собраны в файле `THIRD-PARTY-NOTICES.txt` внутри ZIP.
+Сторонние компоненты сохраняют свои лицензии. Уведомления о них собраны в файле `THIRD-PARTY-NOTICES.txt` среди документов поставки.

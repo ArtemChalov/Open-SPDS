@@ -1,0 +1,74 @@
+name: Build and verify Linux packages
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+            sha256: f46e061359345ea916d5f45f76e6c53cfd4c183c5129f47853d1e0ebb782703d
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+            sha256: 55a66beb5b263b5e4d8d85c6cafaa6b76de8cd212fcf01664a01a3e668b54e61
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native plugin and archive
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+        run: |
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          rustup toolchain install stable --profile minimal
+          export RUSTUP_TOOLCHAIN=stable
+          rustc -Vv
+          bash installer/linux/build.sh
+      - name: Test installation and update
+        run: |
+          mkdir -p "$RUNNER_TEMP/test"
+          cd "$RUNNER_TEMP/test"
+          tar -xzf "$GITHUB_WORKSPACE"/dist/Open-SPDS-*-linux-*.tar.gz
+          cd Open-SPDS-*
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/QA profile"
+          root="$XDG_CONFIG_HOME/OpenCADStudio/plugins"
+          bash install.sh
+          cmp local.spds/libspds.so "$root/local.spds/libspds.so"
+          echo keep > "$root/local.spds/user.txt"
+          echo keep > "$root/plugin.lock.json"
+          echo old > "$root/local.spds/libspds.so"
+          bash install.sh
+          cmp local.spds/libspds.so "$root/local.spds/libspds.so"
+          grep -qx keep "$root/plugin.lock.json"
+          grep -qx keep "$root/local.spds/user.txt"
+          export OCS_PLUGINS_DIR="$RUNNER_TEMP/custom"
+          bash install.sh
+          cmp local.spds/plugin.toml "$OCS_PLUGINS_DIR/local.spds/plugin.toml"
+      - name: Verify the official AppImage, test commands and reopen DWG and DXF
+        env:
+          EDITOR_SHA: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fL --retry 3 "https://github.com/HakanSeven12/OpenCADStudio/releases/download/v2026.53/OpenCADStudio-v2026.53-linux-$(uname -m).AppImage" -o editor.AppImage
+          echo "$EDITOR_SHA  editor.AppImage" | sha256sum --check
+          chmod +x editor.AppImage
+          ./editor.AppImage --appimage-extract >/dev/null
+          export SPDS_OCS_EXE="$RUNNER_TEMP/squashfs-root/AppRun"
+          cd "$GITHUB_WORKSPACE"
+          timeout 150 xvfb-run -a python3 -u tests/compatibility.py "$RUNNER_TEMP/custom/local.spds"
+      - name: Run Rust tests
+        run: cargo +stable test --release --locked
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Open-SPDS-linux-${{ matrix.arch }}
+          path: dist/Open-SPDS-*-linux-*.tar.gz*
+          if-no-files-found: error
+          compression-level: 0

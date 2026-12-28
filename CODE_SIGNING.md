@@ -4,13 +4,9 @@
 
 ## Signing status
 
-The Windows files in [0.9.1 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.1-rc.3) are **unsigned**. Open SPDS is seeking approval for the SignPath Foundation program. No certificate, approval or endorsement is implied. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
+The Windows files in [0.9.1 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.1-rc.3) are **unsigned**. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
 
-The following credit applies only to future releases explicitly marked as signed under this program.
-
-> Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org/).
-
-For such releases, the expected Windows publisher is **SignPath Foundation**. Each release page will identify the signed assets and link to this policy. Linux packages are outside the scope of Windows Authenticode.
+Linux packages are outside the scope of Windows Authenticode.
 
 ## Responsibilities
 
@@ -19,7 +15,7 @@ For such releases, the expected Windows publisher is **SignPath Foundation**. Ea
 | Committer and reviewer | [ArtemChalov](https://github.com/ArtemChalov) |
 | Signing approver | [ArtemChalov](https://github.com/ArtemChalov) |
 
-Project members must use multi-factor authentication on GitHub and SignPath. The maintainer reviews external contributions, including build scripts and workflow changes, before merging them. Each signing request requires explicit manual approval after the approver checks the source revision, build results, version and package contents.
+Project members must use multi-factor authentication on GitHub. The maintainer reviews external contributions, including build scripts and workflow changes, before merging them. Each signing request requires explicit manual approval after the approver checks the source revision, build results, version and package contents.
 
 ## Builds and verification
 

@@ -10,7 +10,7 @@ Open SPDS помогает оформлять строительные черт�
 
 [Code signing policy](https://github.com/ArtemChalov/Open-SPDS/blob/main/CODE_SIGNING.md) · [Конфиденциальность](https://github.com/ArtemChalov/Open-SPDS/blob/main/CODE_SIGNING.md#privacy-policy) · [Сборки Windows](https://github.com/ArtemChalov/Open-SPDS/actions/workflows/windows.yml)
 
-Установщики 0.9.1 RC3 и библиотека для Windows выпущены без цифровой подписи. Проект готовится к участию в программе SignPath Foundation.
+Установщики 0.9.1 RC3 и библиотека для Windows выпущены без цифровой подписи.
 
 ## Что изменилось в 0.9.1 RC3
 

@@ -92,6 +92,10 @@ def run(check):
         for directory in ("plugins", "profile", "bundled", "local"):
             (tmp / directory).mkdir()
         shutil.copytree(package, tmp / "bundled" / "local.spds")
+        fonts = tmp / "profile" / "OpenCADStudio" / "fonts"
+        fonts.mkdir(parents=True)
+        for ttf in (ROOT / "assets" / "fonts").glob("*.ttf"):
+            shutil.copyfile(ttf, fonts / ttf.name)
         env = dict(os.environ, OCS_PLUGINS_DIR=str(tmp / "plugins"),
                    OCS_BUNDLED_PLUGINS_DIR=str(tmp / "bundled"))
         if os.name == "nt":

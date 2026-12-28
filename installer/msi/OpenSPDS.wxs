@@ -1,8 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="Open SPDS" Manufacturer="ArtemChalov" Language="1049"
-           Version="0.9.2.3" Scope="perUser" InstallerVersion="500"
+           Version="0.9.3.3" Scope="perUser" InstallerVersion="500"
            UpgradeCode="8D43C0D2-10F0-4239-8E08-0DBC2E99AB0B"
-           ProductCode="25E61F74-D52F-4D24-9C56-5A8E7C509583">
+           ProductCode="8DC1AB0C-9BDC-4BE1-A3BD-63EE45590365">
     <SummaryInformation Description="Open SPDS для Open CAD Studio 2026.53, API 108" />
     <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
                   DowngradeErrorMessage="Уже установлена более новая версия Open SPDS." />
@@ -45,8 +45,24 @@
     <Launch Condition="Installed OR NOT INNOSETUP"
             Message="Обнаружена установка Open SPDS из EXE. Сначала удалите её через «Установленные приложения» Windows, затем запустите MSI." />
 
+    <Property Id="FOUNDREGULAR">
+      <DirectorySearch Id="FindREGULAR" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
+        <FileSearch Id="ExistingREGULAR" Name="OpenSPDSTypeB-Regular.ttf" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="FOUNDITALIC">
+      <DirectorySearch Id="FindITALIC" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
+        <FileSearch Id="ExistingITALIC" Name="OpenSPDSTypeB-Italic.ttf" />
+      </DirectorySearch>
+    </Property>
+    <Property Id="FOUNDLICENSE">
+      <DirectorySearch Id="FindLICENSE" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
+        <FileSearch Id="ExistingLICENSE" Name="OpenSPDSTypeB-OFL.txt" />
+      </DirectorySearch>
+    </Property>
     <StandardDirectory Id="AppDataFolder">
       <Directory Id="OCSROOT" Name="OpenCADStudio">
+        <Directory Id="FONTDIR" Name="fonts" />
         <Directory Id="OCS_PLUGINS_DIR" Name="plugins">
           <Directory Id="SPDSDIR" Name="local.spds">
             <Directory Id="DOCS" Name="docs">
@@ -73,6 +89,21 @@
         <RemoveFolder Id="SPDSDIR" On="uninstall" />
         <RemoveFolder Id="OCS_PLUGINS_DIR" Directory="OCS_PLUGINS_DIR" On="uninstall" />
         <RemoveFolder Id="OCSROOT" Directory="OCSROOT" On="uninstall" />
+      </Component>
+      <Component Id="FontREGULAR" Directory="FONTDIR" Guid="7B97A250-2FF1-48EF-8C51-72F64A5444B1"
+                 Permanent="yes" Condition="NOT FOUNDREGULAR">
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="REGULAR" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBREGULAR" Source="assets\fonts\OpenSPDSTypeB-Regular.ttf" />
+      </Component>
+      <Component Id="FontITALIC" Directory="FONTDIR" Guid="1F0D613C-9ADD-4201-97FB-2D63A7BBDEDF"
+                 Permanent="yes" Condition="NOT FOUNDITALIC">
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="ITALIC" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBITALIC" Source="assets\fonts\OpenSPDSTypeB-Italic.ttf" />
+      </Component>
+      <Component Id="FontLICENSE" Directory="FONTDIR" Guid="5B117440-D65C-43C8-9A5E-99D368FF0E3E"
+                 Permanent="yes" Condition="NOT FOUNDLICENSE">
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="LICENSE" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBLICENSE" Source="assets\fonts\OpenSPDSTypeB-OFL.txt" />
       </Component>
       <?include Documents.wxi ?>
     </ComponentGroup>

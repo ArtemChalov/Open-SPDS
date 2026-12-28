@@ -4,12 +4,13 @@
 
 ```powershell
 $env:SPDS_OCS_EXE = 'C:\OpenCADStudio\OpenCADStudio.exe'
-foreach ($name in 'native_ribbon','compatibility','formats/exchange','axis','axis_arrays','axis_styles','grid_styles','leaders','signs','sign_variants','views','breaks/panel','breaks/cylinder','breaks/grips','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
+foreach ($name in 'native_ribbon','compatibility','fonts','formats/notes','formats/exchange','axis','axis_arrays','axis_styles','grid_styles','leaders','signs','sign_variants','views','breaks/panel','breaks/cylinder','breaks/grips','level_align','level_move93','level_scale','level_style','level_grip','level_plan') {
     python -X utf8 "tests/$name.py"
     if ($LASTEXITCODE) { throw $name }
 }
 ```
 
+- `fonts` проверяет три стиля ГОСТ, настройки отметок, сохранность пользовательской ширины, DWG, DXF, текст SVG, создание PDF и снимка экрана. Временный профиль содержит те же два TTF, что и установочный пакет.
 - `native_ribbon` сверяет состав тринадцати панелей и команды редактора, запускает 159 пунктов ленты, включая все строки раскрывающихся меню. Это 75 команд СПДС и 82 штатные команды. По два раза встречаются `BOUNDARY` и `SPDS_BREAK`. Отдельно проверяются построение, перенос, шесть вариантов выравнивания, перевод свойств по слою, отмена и повтор.
 - [`general/panel`](general.md) проверяет выбор и замену в модели и на листе, состав примитивов, сохранение, отмену и повторное открытие DWG.
 - [`boundary/panel`](boundary.md) проверяет все пять видов, преобразование полилиний и дуг, палитру, смену стиля, редактирование, отмену, копии, пространство листа, экран и печать. Для него нужны ezdxf и отдельная папка вывода.

@@ -25,10 +25,13 @@ fn xdg_base(config: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
         .or_else(|| home.filter(|p| p.is_absolute()).map(|p| p.join(".config")))
 }
 
+pub(crate) fn editor_dir() -> Option<PathBuf> {
+    Some(config_base()?.join("OpenCADStudio"))
+}
+
 pub(super) fn profile(file: &str) -> Result<PathBuf> {
-    Ok(config_base()
+    Ok(editor_dir()
         .ok_or("Недоступен каталог настроек Open CAD Studio.")?
-        .join("OpenCADStudio")
         .join("OpenSPDS")
         .join(file))
 }

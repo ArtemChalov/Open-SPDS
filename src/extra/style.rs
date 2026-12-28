@@ -44,12 +44,15 @@ impl Style {
         }
     }
     pub(crate) fn font(&self, doc: &Document) -> Option<String> {
+        use crate::tools::metrics::gost;
         let f = match self.font {
-            1 => "GOST-2.304_Type-B",
-            2 => "GOST-2.304_Type-B_15",
+            1 => gost::BASE,
+            2 if doc.text_styles.get("GOST-2.304_Type-B_15").is_some() => "GOST-2.304_Type-B_15",
+            2 => gost::ITALIC,
+            3 => gost::SHRINK,
             _ => return None,
         };
-        doc.text_styles.get(f).map(|_| f.into())
+        Some(f.into())
     }
 }
 pub(crate) fn current(id: &str) -> Style {

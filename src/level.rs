@@ -421,7 +421,8 @@ fn try_place_block(
     }
     insert.common.layer = layer;
     host.begin_undo_group(title);
-    let result = insert_block(host, entities, insert);
+    let result = crate::tools::metrics::gost::ensure(host)
+        .and_then(|_| insert_block(host, entities, insert));
     host.end_undo_group();
     if let Err(e) = result {
         host.push_error(&e);

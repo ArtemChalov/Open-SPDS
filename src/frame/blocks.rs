@@ -5,12 +5,10 @@ use ocs_plugin_api::host::document::{
     acadrust::DwgReader,
     entities::{AttributeEntity, Entity, EntityCommon, Insert},
 };
-use ocs_plugin_api::host::{
-    Document, Handle, HostApi, PluginRequestSender, TableOperation, TextStyleConfig,
-};
+use ocs_plugin_api::host::{Document, Handle, HostApi, PluginRequestSender, TableOperation};
 use ocs_plugin_api::ipc::protocol::{PluginRequest as Req, PluginResponse as Resp};
 
-pub(super) const STYLE: &str = "GOST-2.304_Type-B";
+pub(super) const STYLE: &str = crate::tools::metrics::gost::BASE;
 
 // В СПДС.NET начало пустого однострочного поля отстоит от центра
 // на половину высоты шрифта в локальной системе текста, в том числе
@@ -234,16 +232,7 @@ fn objects(
     layer: &str,
     layer_frame: bool,
 ) -> Result<Vec<E>, String> {
-    if host.document().text_styles.get(STYLE).is_none() {
-        host.table_operation(TableOperation::TextStyleCreate {
-            config: TextStyleConfig {
-                name: STYLE.into(),
-                font_file: Some("GOST Common.ttf".into()),
-                true_type_font: Some("GOST Common".into()),
-                ..Default::default()
-            },
-        })?;
-    }
+    crate::tools::metrics::gost::ensure(host)?;
     let mut objects = if layer_frame {
         s.borders(p, layer)
     } else {

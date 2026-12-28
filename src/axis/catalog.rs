@@ -344,6 +344,7 @@ pub(super) fn save(host: &mut dyn HostApi, pairs: &[(Catalog, Catalog)]) -> Resu
     }
     affected.extend(crate::leader::styles::refresh(doc, pairs)?);
     affected.extend(crate::sign::styles::refresh(doc, pairs)?);
+    crate::tools::metrics::gost::ensure(host)?;
     let result = source::write(host, "Стили чертежа", records, &[]);
     if result.is_ok() && pairs.iter().any(|(a, b)| a.slot == 20 && a != b) {
         crate::level::series::display::regenerate(host)?;

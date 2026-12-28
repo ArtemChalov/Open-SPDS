@@ -24,7 +24,7 @@ def scenario(cmd, query):
     cmd("action", name="ribbon_tab", value="local.spds")
     cmd("run", cmd="CANNOSCALE 1:100")
     initial = editor()
-    verify(initial, "Основной", 5, "Standard")
+    verify(initial, "Основной", 5, "GOST-2.304_Type-B")
     fonts = initial["rows"][0]["controls"][0]["Tabs"]["pages"][1]["Column"]["controls"][3]["Choice"]["options"]
     assert field("style=1")["values"]["name"]["Text"] == ""
     field("name=основной")
@@ -34,7 +34,7 @@ def scenario(cmd, query):
     field("font=" + str(fonts.index("Arial")))
     assert not field("submit")
     verify(editor(), "Фасад", 3.5, "Arial")
-    verify(field("style=0"), "Основной", 5, "Standard")
+    verify(field("style=0"), "Основной", 5, "GOST-2.304_Type-B")
     field("cancel")
     verify(editor(), "Фасад", 3.5, "Arial")
     field("name=Разрез")
@@ -45,9 +45,9 @@ def scenario(cmd, query):
     field("cancel")
     cmd("redo")
     verify(editor(), "Разрез", 4, "Arial")
-    verify(field("style=0"), "Основной", 5, "Standard")
+    verify(field("style=0"), "Основной", 5, "GOST-2.304_Type-B")
     field("submit")
-    verify(editor(), "Основной", 5, "Standard")
+    verify(editor(), "Основной", 5, "GOST-2.304_Type-B")
     verify(field("style=1"), "Разрез", 4, "Arial")
     field("submit")
     print("create, rename, choose, duplicate, cancel, undo/redo OK")
@@ -88,7 +88,7 @@ def scenario(cmd, query):
 
     def check():
         verify(editor(), "Уровни", 7, "Standard", 1)
-        verify(field("style=0"), "Основной", 5, "Standard")
+        verify(field("style=0"), "Основной", 5, "GOST-2.304_Type-B")
         field("cancel")
         geometry(700, "+1,2", "+0,0")
         cmd("start", cmd="SPDS_LEVEL_OPEN")

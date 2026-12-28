@@ -90,7 +90,15 @@ def test(folder, custom, previous, editor):
     # The standard profile also exercises automatic detection of the installed editor.
     if editor != DEFAULT_EDITOR:
         args = [f"/EDITOR={editor}"]
+    fonts = profile / "OpenCADStudio" / "fonts"
+    files = sorted((DIST.parent / "assets" / "fonts").glob("OpenSPDSTypeB-*"))
+    assert len(files) == 3
+    if custom:
+        fonts.mkdir(parents=True, exist_ok=True)
+        (fonts / files[0].name).write_bytes(b"keep")
     execute(SETUP, env, *args)
+    expected = {p.name: b"keep" if custom and p == files[0] else p.read_bytes() for p in files}
+    assert all((fonts / n).read_bytes() == data for n, data in expected.items())
     assert lock.read_bytes() == original and other.read_bytes() == b"keep"
     assert sha(dll) == sha(PACKAGE / dll.name) and sha(manifest) == sha(PACKAGE / manifest.name)
     (package / "user-settings.txt").write_bytes(b"local")
@@ -106,6 +114,7 @@ def test(folder, custom, previous, editor):
     uninstall, = (package / "uninstall").glob("unins*.exe")
     execute(uninstall, env)
     assert not dll.exists() and not manifest.exists()
+    assert all((fonts / n).read_bytes() == data for n, data in expected.items())
     assert lock.read_bytes() == approved and other.read_bytes() == b"keep"
     assert (package / "user-settings.txt").read_bytes() == b"local"
     print("OCS_PLUGINS_DIR" if custom else "APPDATA", VERSION, "OK", flush=True)

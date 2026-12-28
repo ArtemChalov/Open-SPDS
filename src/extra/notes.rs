@@ -319,22 +319,14 @@ pub(super) fn apply(mut o: Op, host: &mut dyn HostApi) -> Result<()> {
     t.rectangle_height = Some(50. * s);
     let annotate = field(style, "an")? == "1";
     t.is_annotative = annotate;
-    if doc.text_styles.get(&font).is_none() {
-        if font != "GOST-2.304_Type-B" {
-            return Err("Нет текстового стиля технической надписи.".into());
-        }
-        host.table_operation(ocs_plugin_api::host::TableOperation::TextStyleCreate {
-            config: ocs_plugin_api::host::TextStyleConfig {
-                name: font.clone(),
-                font_file: Some("GOST Common.ttf".into()),
-                true_type_font: Some("GOST Common".into()),
-                ..Default::default()
-            },
-        })?;
-    }
     t.style = font;
     host.begin_undo_group("Техническая надпись");
-    let result = insert(host, t, annotate);
+    let result = crate::tools::metrics::gost::ensure(host).and_then(|_| {
+        if host.document().text_styles.get(&t.style).is_none() {
+            return Err("Нет текстового стиля технической надписи.".into());
+        }
+        insert(host, t, annotate)
+    });
     host.end_undo_group();
     result
 }

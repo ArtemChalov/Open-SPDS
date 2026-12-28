@@ -4,7 +4,7 @@
 
 ## Signing status
 
-The Windows files in [0.9.2 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.2-rc.3) are **unsigned**. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
+The Windows files in [0.9.3 RC3](https://github.com/ArtemChalov/Open-SPDS/releases/tag/v0.9.3-rc.3) are **unsigned**. A SHA-256 checksum can help detect a changed download. It does not authenticate the publisher.
 
 Linux packages are outside the scope of Windows Authenticode.
 

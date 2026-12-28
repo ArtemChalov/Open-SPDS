@@ -120,17 +120,8 @@ pub(super) fn apply(
     g: &Grid,
     scale: f64,
 ) -> Result<()> {
-    let font = "GOST-2.304_Type-B";
-    if host.document().text_styles.get(font).is_none() {
-        host.table_operation(ocs_plugin_api::host::TableOperation::TextStyleCreate {
-            config: ocs_plugin_api::host::TextStyleConfig {
-                name: font.into(),
-                font_file: Some("GOST Common.ttf".into()),
-                true_type_font: Some("GOST Common".into()),
-                ..Default::default()
-            },
-        })?;
-    }
+    let font = crate::tools::metrics::gost::BASE;
+    crate::tools::metrics::gost::ensure(host)?;
     let doc = host.document();
     for (i, row) in table.rows.iter_mut().enumerate() {
         let template = g.layout.get(i).or_else(|| g.layout.last());

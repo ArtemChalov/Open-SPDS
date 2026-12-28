@@ -42,11 +42,15 @@ jobs:
           root="$XDG_CONFIG_HOME/OpenCADStudio/plugins"
           bash install.sh
           cmp local.spds/libspds.so "$root/local.spds/libspds.so"
+          fonts="$XDG_CONFIG_HOME/OpenCADStudio/fonts"
+          for src in assets/fonts/OpenSPDSTypeB-*; do cmp "$src" "$fonts/${src##*/}"; done
+          echo keep > "$fonts/OpenSPDSTypeB-Regular.ttf"
           echo keep > "$root/local.spds/user.txt"
           echo keep > "$root/plugin.lock.json"
           echo old > "$root/local.spds/libspds.so"
           bash install.sh
           cmp local.spds/libspds.so "$root/local.spds/libspds.so"
+          grep -qx keep "$fonts/OpenSPDSTypeB-Regular.ttf"
           grep -qx keep "$root/plugin.lock.json"
           grep -qx keep "$root/local.spds/user.txt"
           export OCS_PLUGINS_DIR="$RUNNER_TEMP/custom"
@@ -68,6 +72,7 @@ jobs:
         run: |
           export SPDS_OCS_EXE="$RUNNER_TEMP/squashfs-root/AppRun"
           pkg="$RUNNER_TEMP/custom/local.spds"
+          timeout 120 xvfb-run -a python3 -u tests/fonts.py "$pkg"
           timeout 240 xvfb-run -a python3 -u tests/formats/profiles.py "$pkg"
           timeout 240 xvfb-run -a python3 -u tests/formats/notes.py "$pkg"
           timeout 300 xvfb-run -a python3 -u tests/formats/exchange.py "$pkg"

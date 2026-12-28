@@ -124,10 +124,10 @@ def check(proc, tmp):
     print("copy OK")
 
     defaults = options()
-    assert defaults["font"]["Choice"]["text"] == "Standard"
+    assert defaults["font"]["Choice"]["text"] == "GOST-2.304_Type-B"
     assert defaults["height"]["Number"] == 5 and defaults["digits"]["Choice"]["index"] == 2
     assert "value" not in defaults
-    for v in ("height=3.5", "digits=4", "font=2", "scale=2", "submit"):
+    for v in ("height=3.5", "digits=4", "font=GOST-2.304_Type-B_shrink", "scale=2", "submit"):
         field(v)
     point(500, 60)
     point(530, 60)

@@ -18,6 +18,21 @@ struct Host {
 }
 
 impl HostApi for Host {
+    fn table_operation(
+        &mut self,
+        op: ocs_plugin_api::host::TableOperation,
+    ) -> Result<Handle, String> {
+        let ocs_plugin_api::host::TableOperation::TextStyleCreate { config } = op else {
+            unreachable!()
+        };
+        let mut style = ocs_plugin_api::host::document::tables::TextStyle::new(&config.name);
+        let id = self.doc.allocate_handle();
+        style.handle = id;
+        style.font_file = config.font_file.unwrap();
+        style.width_factor = config.width_factor.unwrap();
+        self.doc.text_styles.add(style).unwrap();
+        Ok(id)
+    }
     fn op_invoke(
         &mut self,
         req: &ocs_plugin_api::ops::OpRequest,

@@ -64,6 +64,7 @@ ru.Conflict=В каталоге local.spds обнаружен другой ил�
 en.Conflict=The local.spds folder contains a different or damaged package. Check it before installing.
 
 [Files]
+Source: "..\assets\fonts\OpenSPDSTypeB-*"; DestDir: "{code:FontDirectory}"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\dist\local.spds\spds.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\local.spds\plugin.toml"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}\docs"; Flags: ignoreversion
@@ -88,6 +89,13 @@ begin
     Result := AddBackslash(Result) + 'OpenCADStudio\plugins';
   end;
   StringChangeEx(Result, '/', '\', True);
+end;
+
+function FontDirectory(Param: String): String;
+begin
+  Result := GetEnv('APPDATA');
+  if Result = '' then Result := ExpandConstant('{userappdata}');
+  Result := AddBackslash(Result) + 'OpenCADStudio\fonts';
 end;
 
 function PluginDirectory(Param: String): String;

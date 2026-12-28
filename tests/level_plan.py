@@ -96,7 +96,7 @@ def scenario(cmd, query, grips):
     assert refs() == [rotated] and check(rotated, "+6,440", 500) == (w, h)
     select(rotated)
     form("SPDS_LEVEL_SETTINGS")
-    for v in ("value=-12.345", "height=4", "font=GOST-2.304_Type-B_15", "scale=50", "submit"):
+    for v in ("value=-12.345", "height=4", "font=GOST-2.304_Type-B_italic", "scale=50", "submit"):
         field(v)
     edited, = refs()
     assert edited["position"] == base and edited["rotation_deg"] == rotated["rotation_deg"]
@@ -106,7 +106,7 @@ def scenario(cmd, query, grips):
     cmd("redo")
     check(refs()[0], "-12,345", 200)
     d = form("SPDS_LEVEL_PLAN_OPEN")
-    assert d["font"]["Choice"]["text"] == "GOST-2.304_Type-B_15" and d["height"]["Number"] == 4, d
+    assert d["font"]["Choice"]["text"] == "GOST-2.304_Type-B_italic" and d["height"]["Number"] == 4, d
     field("cancel")
     select(edited)
     cmd("start", cmd="COPY")
@@ -160,7 +160,7 @@ def check_serve(proc, tmp):
         assert abs(a["rotation_deg"]-30) < 1e-6
         select(a)
         d = form("SPDS_LEVEL_SETTINGS")
-        assert d["scale"]["Number"] == 50 and d["font"]["Choice"]["text"] == "GOST-2.304_Type-B_15"
+        assert d["scale"]["Number"] == 50 and d["font"]["Choice"]["text"] == "GOST-2.304_Type-B_italic"
         field("value=2.5")
         field("submit")
         check(refs()[0], "+2,500", 200)

@@ -21,7 +21,7 @@ use ocs_plugin_api::{
     ipc::protocol::PluginRequest,
 };
 use profile::profile;
-pub(crate) use profile::user_template;
+pub(crate) use profile::{editor_dir, user_template};
 use std::{cell::Cell, collections::HashMap, fs, sync::Mutex};
 use Cmd::*;
 type Result<T> = std::result::Result<T, String>;

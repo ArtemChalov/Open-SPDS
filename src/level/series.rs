@@ -66,7 +66,7 @@ impl Format {
             }] if (0.01..=1000.).contains(h) && (1..=4).contains(n) => {
                 (*h, *n as usize, f.as_str())
             }
-            _ => (5., 3, "Standard"),
+            _ => (5., 3, crate::tools::metrics::gost::BASE),
         };
         let find = |name: &str| fonts.iter().find(|f| f.name.eq_ignore_ascii_case(name));
         let font = find(name).or_else(|| find("Standard")).unwrap().clone();

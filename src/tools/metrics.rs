@@ -20,6 +20,7 @@ pub struct Measure {
     pub width: f64,
     pub offset: f64,
 }
+pub(crate) mod gost;
 mod preview;
 
 type Widths = HashMap<char, [f64; 3]>;
@@ -43,6 +44,9 @@ static FONT_FILES: LazyLock<HashMap<String, fontdb::ID>> = LazyLock::new(|| {
 static FONTS: LazyLock<fontdb::Database> = LazyLock::new(|| {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
+    if let Some(dir) = crate::extra::editor_dir() {
+        db.load_fonts_dir(dir.join("fonts"));
+    }
     db
 });
 
@@ -92,18 +96,18 @@ impl Font {
             })
             .collect::<Vec<_>>();
         list.sort_by_key(|s| s.name.to_lowercase());
-        for (name, face, angle) in [
-            ("Standard", "txt", 0.),
-            ("GOST-2.304_Type-B", "GOST Common", 0.),
-            ("GOST-2.304_Type-B_15", "GOST Common", 15.),
-            ("Arial", "Arial", 0.),
-        ] {
+        for font in gost::choices() {
+            if doc.text_styles.get(&font.name).is_none() {
+                list.push(font.clone());
+            }
+        }
+        for (name, face) in [("Standard", "txt"), ("Arial", "Arial")] {
             if !list.iter().any(|f| f.name.eq_ignore_ascii_case(name)) {
                 list.push(Self {
                     name: name.into(),
                     face: face.into(),
                     factor: 1.,
-                    slant: f64::to_radians(angle),
+                    slant: 0.,
                 });
             }
         }
@@ -127,6 +131,7 @@ impl Font {
         }
     }
     pub fn ensure(&self, host: &mut dyn HostApi) -> Result<(), String> {
+        gost::ensure(host)?;
         if host.document().text_styles.get(&self.name).is_none() {
             host.table_operation(TableOperation::TextStyleCreate {
                 config: TextStyleConfig {

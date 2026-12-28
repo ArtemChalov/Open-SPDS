@@ -16,7 +16,7 @@ use serde_json::Value;
 
 const APP: &str = "SPDS.NET";
 const CLASS: &str = "spds.net.app";
-const STYLE: &str = "tp10|id12|nmОтметка уровня|th3.5|tsStandard|ln*Текущий*|cm192|ci256|lc1|ov0.9|oh0.9|be1.5|le1.5|at0|as3|sh2.5|sp1|pr3|an1|us1|ht7|ms0.001|";
+const STYLE: &str = "tp10|id12|nmОтметка уровня|th3.5|tsGOST-2.304_Type-B|ln*Текущий*|cm192|ci256|lc1|ov0.9|oh0.9|be1.5|le1.5|at0|as3|sh2.5|sp1|pr3|an1|us1|ht7|ms0.001|";
 const STALE: &str = "Отметка изменилась или недоступна. Выберите её заново.";
 
 fn invoke(host: &mut dyn HostApi, req: &OpRequest) -> Result<Value, String> {

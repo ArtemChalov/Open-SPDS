@@ -26,7 +26,7 @@ fi
 sha256sum -c SHA256SUMS
 mkdir -p "$dest" "$fonts"
 # Install missing files only. A drawing can still refer to these after uninstall.
-for src in assets/fonts/OpenSPDSTypeB-*; do
+for src in assets/fonts/GOSTTypeB-oSPDS-*; do
     target="$fonts/${src##*/}"
     if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
         echo "Проверьте файл шрифта: $target" >&2

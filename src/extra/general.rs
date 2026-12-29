@@ -101,7 +101,7 @@ impl Session {
                 .with_control(info(
                     "Готовый плагин — GNU GPL версии 3 (GPL-3.0-only).\n\
                      Собственный код Open SPDS — GPL-3.0-only или MIT.\n\
-                     Шрифты Open SPDS Type B — SIL OFL 1.1.\n\
+                     Шрифты GOST Type B oSPDS — SIL OFL 1.1.\n\
                      Сведения о компонентах и лицензиях приведены в README.md.",
                 ))
                 .with_control(info("github.com/ArtemChalov/Open-SPDS"))

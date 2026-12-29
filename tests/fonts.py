@@ -53,12 +53,12 @@ def exercise(fresh, act, start, field, submit, point, save, model, plot, edit, g
         assert abs(float(style[41]) - (0.8 if i == 2 else 1)) < 1e-6
         suffix = "Italic" if i == 1 else "Regular"
         assert style[3] in ("GOST Common" + (" Italic" if i == 1 else "") + ".ttf",
-                            f"OpenSPDSTypeB-{suffix}.ttf"), style
+                            f"GOSTTypeB-oSPDS-{suffix}.ttf"), style
     plot("fonts", minimum=3, window=[0, 0, 64, 56])
     texts = list(ET.parse(dxf.with_suffix(".svg")).iter("{http://www.w3.org/2000/svg}text"))
     assert len(texts) == 3
     for name, text in zip(STYLES, texts):
-        family = "GOST Common" if styles[name][3].startswith("GOST") else "Open SPDS Type B"
+        family = "GOST Common" if styles[name][3].startswith("GOST Common") else "GOST Type B oSPDS"
         assert family in text.get("font-family", ""), text.attrib
     print("SVG", [t.get("font-family") for t in texts])
 

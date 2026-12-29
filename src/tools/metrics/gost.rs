@@ -5,37 +5,61 @@ pub(crate) const BASE: &str = "GOST-2.304_Type-B";
 pub(crate) const ITALIC: &str = "GOST-2.304_Type-B_italic";
 pub(crate) const SHRINK: &str = "GOST-2.304_Type-B_shrink";
 
-fn file(db: &fontdb::Database, italic: bool) -> String {
+const BUNDLED: &str = "GOST Type B oSPDS";
+
+// В старых DWG у обоих начертаний может быть одна и та же семья.
+// Выбираем замену по файлу STYLE, не меняя саму запись в чертеже.
+pub(super) fn legacy(file: &str) -> Option<(&'static str, bool)> {
+    match file.strip_suffix(".ttf").unwrap_or(file) {
+        "gost common" | "gostcommon" | "gostcommon-regular" => Some(("GOST Common", false)),
+        "gost common italic" | "gostcommonitalic" | "gostcommon-italic" => {
+            Some(("GOST Common", true))
+        }
+        "open spds type b" | "openspdstypeb-regular" => Some(("Open SPDS Type B", false)),
+        "open spds type b italic" | "openspdstypeb-italic" => Some(("Open SPDS Type B", true)),
+        _ => None,
+    }
+}
+
+fn find<'a>(db: &'a fontdb::Database, family: &str, italic: bool) -> Option<&'a fontdb::FaceInfo> {
     let style = if italic {
         fontdb::Style::Italic
     } else {
         fontdb::Style::Normal
     };
-    for family in ["GOST Common", "Open SPDS Type B"] {
-        if let Some(name) = db.faces().find_map(|face| {
-            if face.style != style
-                || face.weight != fontdb::Weight::NORMAL
-                || !face
-                    .families
-                    .iter()
-                    .any(|(s, _)| s.eq_ignore_ascii_case(family))
-            {
-                return None;
+    db.faces().find(|face| {
+        face.style == style
+            && face.weight == fontdb::Weight::NORMAL
+            && face
+                .families
+                .iter()
+                .any(|(s, _)| s.eq_ignore_ascii_case(family))
+    })
+}
+
+pub(super) fn installed(db: &fontdb::Database, family: &str, italic: bool) -> Option<fontdb::ID> {
+    find(db, family, italic).map(|face| face.id)
+}
+
+pub(super) fn metrics(db: &fontdb::Database, file: &str) -> Option<fontdb::ID> {
+    let (_, italic) = legacy(file)?;
+    installed(db, BUNDLED, italic)
+}
+
+fn file(db: &fontdb::Database, italic: bool) -> String {
+    for family in ["GOST Common", BUNDLED] {
+        if let Some(fontdb::Source::File(path)) = find(db, family, italic).map(|f| &f.source) {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                return name.into();
             }
-            let fontdb::Source::File(path) = &face.source else {
-                return None;
-            };
-            path.file_name()?.to_str().map(str::to_owned)
-        }) {
-            return name;
         }
     }
     // Ручное копирование плагина без установки шрифтов. Сохраняем
     // переносимую ссылку, которая заработает после установки пакета.
     if italic {
-        "OpenSPDSTypeB-Italic.ttf"
+        "GOSTTypeB-oSPDS-Italic.ttf"
     } else {
-        "OpenSPDSTypeB-Regular.ttf"
+        "GOSTTypeB-oSPDS-Regular.ttf"
     }
     .into()
 }
@@ -85,16 +109,80 @@ pub(crate) fn ensure(host: &mut dyn HostApi) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gost_references_select_matching_bundled_metrics() {
+        let mut db = fontdb::Database::new();
+        db.load_fonts_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts"));
+        for (reference, style) in [
+            ("GOST Common", fontdb::Style::Normal),
+            (r"C:\Fonts\GOST Common Italic.TTF", fontdb::Style::Italic),
+            ("fonts/GOST Common.ttf", fontdb::Style::Normal),
+            ("GOST Common Italic", fontdb::Style::Italic),
+        ] {
+            let key = super::super::file_key(reference);
+            let face = db.face(metrics(&db, &key).unwrap()).unwrap();
+            assert_eq!(face.style, style);
+            assert_eq!(face.families[0].0, "GOST Type B oSPDS");
+        }
+        assert!(legacy("gost common.shx").is_none());
+        assert!(legacy("custom.ttf").is_none());
+    }
+
+    #[test]
+    fn reference_grid_labels_frames_and_dimensions() {
+        let data = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Regular.ttf");
+        let face = ttf_parser::Face::parse(data, 0).unwrap();
+        let cap = face
+            .glyph_bounding_box(face.glyph_index('A').unwrap())
+            .unwrap()
+            .y_max;
+        let measure = |text, height| {
+            super::super::bounds(text, height / f64::from(cap), |ch| {
+                let id = face.glyph_index(ch)?;
+                let advance = f64::from(face.glyph_hor_advance(id)?);
+                let b = face.glyph_bounding_box(id);
+                Some([
+                    b.map_or(0., |r| r.x_min.into()),
+                    b.map_or(0., |r| r.x_max.into()),
+                    advance,
+                ])
+            })
+            .unwrap()
+        };
+        for (label, dx) in [
+            ("А", 157.5),
+            ("Б", 140.),
+            ("В", 140.),
+            ("Г", 122.5),
+            ("1", 87.5),
+            ("2", 122.5),
+            ("3", 122.5),
+        ] {
+            assert!((measure(label, 350.).advance / 2. - dx).abs() < 1e-9);
+        }
+        for (text, h, expected) in [
+            ("+3,000", 350., 1277.5),
+            ("5000", 250., 650.),
+            ("15000", 250., 775.),
+        ] {
+            assert!((measure(text, h).width - expected).abs() < 1e-9);
+        }
+        assert!((measure("4,217 м²", 3.5).advance - 16.77348484848).abs() < 1e-9);
+    }
+
     #[test]
     fn bundled_faces_have_matching_metrics_and_engineering_symbols() {
-        let regular = include_bytes!("../../../assets/fonts/OpenSPDSTypeB-Regular.ttf");
-        let italic = include_bytes!("../../../assets/fonts/OpenSPDSTypeB-Italic.ttf");
+        let regular = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Regular.ttf");
+        let italic = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Italic.ttf");
         let normal = ttf_parser::Face::parse(regular, 0).unwrap();
         let sloped = ttf_parser::Face::parse(italic, 0).unwrap();
         assert!(!normal.is_italic() && sloped.is_italic());
         for ch in
             "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789±°Ø⌀№×²³"
                 .chars()
+                .chain('\u{e949}'..='\u{e94c}')
+                .chain('\u{e951}'..='\u{e953}')
         {
             assert_eq!(
                 normal.glyph_hor_advance(normal.glyph_index(ch).unwrap()),
@@ -103,7 +191,7 @@ mod tests {
         }
         let mut db = fontdb::Database::new();
         db.load_fonts_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts"));
-        assert_eq!(file(&db, false), "OpenSPDSTypeB-Regular.ttf");
-        assert_eq!(file(&db, true), "OpenSPDSTypeB-Italic.ttf");
+        assert_eq!(file(&db, false), "GOSTTypeB-oSPDS-Regular.ttf");
+        assert_eq!(file(&db, true), "GOSTTypeB-oSPDS-Italic.ttf");
     }
 }

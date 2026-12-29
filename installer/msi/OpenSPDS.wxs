@@ -47,17 +47,17 @@
 
     <Property Id="FOUNDREGULAR">
       <DirectorySearch Id="FindREGULAR" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
-        <FileSearch Id="ExistingREGULAR" Name="OpenSPDSTypeB-Regular.ttf" />
+        <FileSearch Id="ExistingREGULAR" Name="GOSTTypeB-oSPDS-Regular.ttf" />
       </DirectorySearch>
     </Property>
     <Property Id="FOUNDITALIC">
       <DirectorySearch Id="FindITALIC" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
-        <FileSearch Id="ExistingITALIC" Name="OpenSPDSTypeB-Italic.ttf" />
+        <FileSearch Id="ExistingITALIC" Name="GOSTTypeB-oSPDS-Italic.ttf" />
       </DirectorySearch>
     </Property>
     <Property Id="FOUNDLICENSE">
       <DirectorySearch Id="FindLICENSE" Path="[AppDataFolder]OpenCADStudio\fonts" Depth="0">
-        <FileSearch Id="ExistingLICENSE" Name="OpenSPDSTypeB-OFL.txt" />
+        <FileSearch Id="ExistingLICENSE" Name="GOSTTypeB-oSPDS-OFL.txt" />
       </DirectorySearch>
     </Property>
     <StandardDirectory Id="AppDataFolder">
@@ -90,20 +90,20 @@
         <RemoveFolder Id="OCS_PLUGINS_DIR" Directory="OCS_PLUGINS_DIR" On="uninstall" />
         <RemoveFolder Id="OCSROOT" Directory="OCSROOT" On="uninstall" />
       </Component>
-      <Component Id="FontREGULAR" Directory="FONTDIR" Guid="7B97A250-2FF1-48EF-8C51-72F64A5444B1"
+      <Component Id="FontREGULAR" Directory="FONTDIR" Guid="5471A29F-E747-483D-838E-CA273E23DBE2"
                  Permanent="yes" Condition="NOT FOUNDREGULAR">
-        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="REGULAR" Type="integer" Value="1" KeyPath="yes" />
-        <File Id="TypeBREGULAR" Source="assets\fonts\OpenSPDSTypeB-Regular.ttf" />
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="GOSTTypeB-oSPDS-REGULAR" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBREGULAR" Source="assets\fonts\GOSTTypeB-oSPDS-Regular.ttf" />
       </Component>
-      <Component Id="FontITALIC" Directory="FONTDIR" Guid="1F0D613C-9ADD-4201-97FB-2D63A7BBDEDF"
+      <Component Id="FontITALIC" Directory="FONTDIR" Guid="3EF3734F-1757-4B7F-9C6E-8E9C0D49F39D"
                  Permanent="yes" Condition="NOT FOUNDITALIC">
-        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="ITALIC" Type="integer" Value="1" KeyPath="yes" />
-        <File Id="TypeBITALIC" Source="assets\fonts\OpenSPDSTypeB-Italic.ttf" />
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="GOSTTypeB-oSPDS-ITALIC" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBITALIC" Source="assets\fonts\GOSTTypeB-oSPDS-Italic.ttf" />
       </Component>
-      <Component Id="FontLICENSE" Directory="FONTDIR" Guid="5B117440-D65C-43C8-9A5E-99D368FF0E3E"
+      <Component Id="FontLICENSE" Directory="FONTDIR" Guid="23192C1A-A333-4E0A-9666-A238C400492F"
                  Permanent="yes" Condition="NOT FOUNDLICENSE">
-        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="LICENSE" Type="integer" Value="1" KeyPath="yes" />
-        <File Id="TypeBLICENSE" Source="assets\fonts\OpenSPDSTypeB-OFL.txt" />
+        <RegistryValue Root="HKCU" Key="Software\OpenSPDS\Fonts" Name="GOSTTypeB-oSPDS-LICENSE" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="TypeBLICENSE" Source="assets\fonts\GOSTTypeB-oSPDS-OFL.txt" />
       </Component>
       <?include Documents.wxi ?>
     </ComponentGroup>

@@ -78,21 +78,25 @@ impl Font {
             .text_styles
             .iter()
             .filter(|s| !s.is_shape_file && !s.xref_dependent && !s.is_vertical)
-            .map(|s| Self {
-                name: s.name.clone(),
-                face: if s.true_type_font.trim().is_empty()
-                    || FONT_FILES.contains_key(&file_key(&s.font_file))
-                {
-                    s.font_file.clone()
-                } else {
-                    s.true_type_font.clone()
-                },
-                factor: if s.width_factor > 0. {
-                    s.width_factor
-                } else {
-                    1.
-                },
-                slant: s.oblique_angle,
+            .map(|s| {
+                let file = file_key(&s.font_file);
+                Self {
+                    name: s.name.clone(),
+                    face: if s.true_type_font.trim().is_empty()
+                        || FONT_FILES.contains_key(&file)
+                        || gost::legacy(&file).is_some()
+                    {
+                        s.font_file.clone()
+                    } else {
+                        s.true_type_font.clone()
+                    },
+                    factor: if s.width_factor > 0. {
+                        s.width_factor
+                    } else {
+                        1.
+                    },
+                    slant: s.oblique_angle,
+                }
             })
             .collect::<Vec<_>>();
         list.sort_by_key(|s| s.name.to_lowercase());
@@ -208,7 +212,9 @@ impl Font {
     }
 
     pub(crate) fn has_glyph(&self, ch: char) -> bool {
-        Self::face_id(&self.file_name())
+        // Редактор рисует текст шрифтом STYLE. Если он отсутствует, коды
+        // специальных знаков из запасного шрифта в TEXT записывать нельзя.
+        Self::installed_face_id(&self.file_name())
             .and_then(|id| {
                 FONTS.with_face_data(id, |data, idx| {
                     ttf_parser::Face::parse(data, idx)
@@ -223,8 +229,15 @@ impl Font {
     }
 
     fn face_id(file: &str) -> Option<fontdb::ID> {
+        Self::installed_face_id(file).or_else(|| gost::metrics(&FONTS, file))
+    }
+
+    fn installed_face_id(file: &str) -> Option<fontdb::ID> {
         if let Some(id) = FONT_FILES.get(file) {
             return Some(*id);
+        }
+        if let Some((family, italic)) = gost::legacy(file) {
+            return gost::installed(&FONTS, family, italic);
         }
         FONTS
             .faces()

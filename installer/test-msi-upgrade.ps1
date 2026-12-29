@@ -47,7 +47,7 @@ if ($engine.ProductState($previous) -ne -1 -or $engine.ProductState($current) -n
     throw 'MSI did not replace the previous product'
 }
 $fonts = "$env:APPDATA/OpenCADStudio/fonts"
-foreach ($file in Get-ChildItem "$PSScriptRoot/../assets/fonts/OpenSPDSTypeB-*") {
+foreach ($file in Get-ChildItem "$PSScriptRoot/../assets/fonts/GOSTTypeB-oSPDS-*") {
     if ((Get-FileHash "$fonts/$($file.Name)").Hash -ne (Get-FileHash $file).Hash) {
         throw "Unexpected font after upgrade: $file"
     }
@@ -61,7 +61,7 @@ foreach ($marker in $markers) {
     if ((Get-Content -LiteralPath $marker) -cne 'keep') { throw "Changed $marker" }
 }
 Invoke-MsiTest 'uninstall' "/x $current"
-if (!(Test-Path "$fonts/OpenSPDSTypeB-Regular.ttf")) { throw 'Removed font used in drawings' }
+if (!(Test-Path "$fonts/GOSTTypeB-oSPDS-Regular.ttf")) { throw 'Removed font used in drawings' }
 if ($engine.ProductState($current) -ne -1 -or (Test-Path "$root/local.spds/spds.dll") -or
     (Test-Path "$root/local.spds/plugin.toml")) { throw 'MSI uninstall failed' }
 foreach ($marker in $markers) {

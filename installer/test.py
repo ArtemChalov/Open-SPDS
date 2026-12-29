@@ -91,7 +91,7 @@ def test(folder, custom, previous, editor):
     if editor != DEFAULT_EDITOR:
         args = [f"/EDITOR={editor}"]
     fonts = profile / "OpenCADStudio" / "fonts"
-    files = sorted((DIST.parent / "assets" / "fonts").glob("OpenSPDSTypeB-*"))
+    files = sorted((DIST.parent / "assets" / "fonts").glob("GOSTTypeB-oSPDS-*"))
     assert len(files) == 3
     if custom:
         fonts.mkdir(parents=True, exist_ok=True)

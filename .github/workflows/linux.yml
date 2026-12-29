@@ -43,14 +43,14 @@ jobs:
           bash install.sh
           cmp local.spds/libspds.so "$root/local.spds/libspds.so"
           fonts="$XDG_CONFIG_HOME/OpenCADStudio/fonts"
-          for src in assets/fonts/OpenSPDSTypeB-*; do cmp "$src" "$fonts/${src##*/}"; done
-          echo keep > "$fonts/OpenSPDSTypeB-Regular.ttf"
+          for src in assets/fonts/GOSTTypeB-oSPDS-*; do cmp "$src" "$fonts/${src##*/}"; done
+          echo keep > "$fonts/GOSTTypeB-oSPDS-Regular.ttf"
           echo keep > "$root/local.spds/user.txt"
           echo keep > "$root/plugin.lock.json"
           echo old > "$root/local.spds/libspds.so"
           bash install.sh
           cmp local.spds/libspds.so "$root/local.spds/libspds.so"
-          grep -qx keep "$fonts/OpenSPDSTypeB-Regular.ttf"
+          grep -qx keep "$fonts/GOSTTypeB-oSPDS-Regular.ttf"
           grep -qx keep "$root/plugin.lock.json"
           grep -qx keep "$root/local.spds/user.txt"
           export OCS_PLUGINS_DIR="$RUNNER_TEMP/custom"

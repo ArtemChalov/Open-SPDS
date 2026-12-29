@@ -103,6 +103,7 @@ impl Sign {
                 parts.push(hatch(vs));
             }),
             End => self.end_parts(&mut parts),
+            Cut => self.draw_view(&mut parts, true),
             Boundary => {
                 if let Some(hatch) = self.boundary_hatch() {
                     parts.extend([self.contour(), hatch]);
@@ -209,22 +210,6 @@ impl Sign {
                     let a = part["a"].take();
                     part["a"] = part["b"].take();
                     part["b"] = a;
-                }
-            }
-        }
-        if self.kind == Cut {
-            for part in &mut parts {
-                if part["kind"] != "fill" {
-                    continue;
-                }
-                let pts: Vec<[f64; 3]> =
-                    serde_json::from_value(part["points"].clone()).map_err(|_| BAD)?;
-                if let [a, b, c, d] = pts.as_slice() {
-                    let width = (a[0] - d[0]).hypot(a[1] - d[1]);
-                    let mid = |p: &[f64; 3], q: &[f64; 3]| {
-                        [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5, 0., width, width]
-                    };
-                    *part = json!({"kind":"polyline","vertices":[mid(a,d),mid(b,c)]});
                 }
             }
         }

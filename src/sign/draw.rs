@@ -407,7 +407,7 @@ impl Sign {
                     }
                 }
             }
-            View | Cut | Caption => self.draw_view(&mut v),
+            View | Cut | Caption => self.draw_view(&mut v, false),
             Node => self.bubble(
                 &mut v,
                 a,

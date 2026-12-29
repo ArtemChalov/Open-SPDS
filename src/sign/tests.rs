@@ -537,6 +537,38 @@ fn view_direction_and_section_paper_scale() {
 }
 
 #[test]
+fn exported_section_preserves_stroke_width_and_corners() {
+    let mut m = example(Cut);
+    m.path = Path::new(vec![P(0., 0.), P(30., 0.), P(30., 40.), P(60., 80.)], false);
+    for scale in [1., 100.] {
+        m.paper = scale;
+        let parts = m.export_parts(&CadDocument::new()).unwrap();
+        let lines: Vec<_> = parts
+            .iter()
+            .filter_map(|p| p["vertices"].as_array())
+            .collect();
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0].len(), 2);
+        assert_eq!(lines[1].len(), 2);
+        let arm = 8. * scale;
+        let width = 0.5 * scale;
+        let vertex = |x: f64, y: f64| serde_json::json!([x, y, 0., width, width]);
+        assert_eq!(
+            lines[2],
+            &[vertex(30. - arm, 0.), vertex(30., 0.), vertex(30., arm)]
+        );
+        assert_eq!(
+            lines[3],
+            &[
+                vertex(30., 40. - arm),
+                vertex(30., 40.),
+                vertex(30. + 0.6 * arm, 40. + 0.8 * arm)
+            ]
+        );
+    }
+}
+
+#[test]
 #[ignore]
 fn reference_views_and_captions() {
     let doc = DwgReader::from_file(std::env::var("SPDS_VIEWS").unwrap())

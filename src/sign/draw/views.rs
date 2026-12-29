@@ -15,6 +15,13 @@ fn stroke(v: &mut Parts, a: P, b: P, width: f64) {
     fill(v, &[a + n, b + n, b - n, a - n])
 }
 
+// В DWG храним осевую линию штриха. У экранных трапеций на изломе
+// скошенные торцы, из их середин нельзя восстановить исходный угол.
+fn cut_stroke(v: &mut Parts, path: &[P], width: f64) {
+    let vertices: Vec<_> = path.iter().map(|p| [p.0, p.1, 0., width, width]).collect();
+    v.push(json!({"kind":"polyline","vertices":vertices}));
+}
+
 impl Sign {
     fn view_arrow(&self, second: bool) -> Arrow {
         let path = &self.path.pts;
@@ -79,7 +86,7 @@ impl Sign {
         }
     }
 
-    pub(super) fn draw_view(&self, v: &mut Parts) {
+    pub(in crate::sign) fn draw_view(&self, v: &mut Parts, export: bool) {
         let path = &self.path.pts;
         if self.kind == Caption {
             self.view_text(v, path[0], true);
@@ -97,7 +104,12 @@ impl Sign {
                 label,
             } = self.view_arrow(second);
             if self.kind == Cut {
-                stroke(v, root, root + outward * (self.st("m1") * s), width);
+                let end = root + outward * (self.st("m1") * s);
+                if export {
+                    cut_stroke(v, &[root, end], width);
+                } else {
+                    stroke(v, root, end, width);
+                }
             }
             line(v, tip, tail);
             let u = (tail - tip).unit();
@@ -118,6 +130,10 @@ impl Sign {
             let a = w[1];
             let u = (w[0] - a).unit();
             let t = (w[2] - a).unit();
+            if export {
+                cut_stroke(v, &[a + u * arm, a, a + t * arm], width);
+                continue;
+            }
             // Соединение двух широких штрихов по биссектрисе поворота.
             let nu = u.n() * (width / 2.);
             let nt = t.n() * (width / 2.);

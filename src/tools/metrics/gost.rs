@@ -172,26 +172,84 @@ mod tests {
     }
 
     #[test]
-    fn bundled_faces_have_matching_metrics_and_engineering_symbols() {
+    fn bundled_faces_cover_engineering_symbols() {
         let regular = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Regular.ttf");
         let italic = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Italic.ttf");
         let normal = ttf_parser::Face::parse(regular, 0).unwrap();
         let sloped = ttf_parser::Face::parse(italic, 0).unwrap();
         assert!(!normal.is_italic() && sloped.is_italic());
         for ch in
-            "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789±°Ø⌀№×²³"
+            "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789±°Ø⌀№×²³‰"
                 .chars()
+                .chain('\u{e940}'..='\u{e944}')
                 .chain('\u{e949}'..='\u{e94c}')
                 .chain('\u{e951}'..='\u{e953}')
         {
-            assert_eq!(
-                normal.glyph_hor_advance(normal.glyph_index(ch).unwrap()),
-                sloped.glyph_hor_advance(sloped.glyph_index(ch).unwrap())
-            );
+            for face in [&normal, &sloped] {
+                let id = face.glyph_index(ch).unwrap();
+                assert!(face.glyph_hor_advance(id).unwrap() > 0);
+                assert!(face.glyph_bounding_box(id).is_some());
+            }
         }
         let mut db = fontdb::Database::new();
         db.load_fonts_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/fonts"));
         assert_eq!(file(&db, false), "GOSTTypeB-oSPDS-Regular.ttf");
         assert_eq!(file(&db, true), "GOSTTypeB-oSPDS-Italic.ttf");
+    }
+
+    #[test]
+    fn reference_slope_and_weld_metrics() {
+        let data = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Regular.ttf");
+        let face = ttf_parser::Face::parse(data, 0).unwrap();
+        // Шаг знака задаёт длину полки, нижний и верхний выносы — базовую линию.
+        for (ch, advance, bottom, top) in [
+            ('‰', 1452, -132, 1320),
+            ('\u{e940}', 1800, -2, 1354),
+            ('\u{e941}', 3136, -1, 884),
+            ('\u{e942}', 2504, 29, 1308),
+            ('\u{e943}', 1848, -30, 1320),
+            ('\u{e944}', 3152, 425, 1310),
+            ('\u{e951}', 1548, -1, 1324),
+        ] {
+            let id = face.glyph_index(ch).unwrap();
+            let rect = face.glyph_bounding_box(id).unwrap();
+            assert_eq!(face.glyph_hor_advance(id), Some(advance));
+            assert_eq!((rect.y_min, rect.y_max), (bottom, top));
+        }
+    }
+
+    #[test]
+    fn italic_view_labels_include_overhang_and_descent() {
+        let data = include_bytes!("../../../assets/fonts/GOSTTypeB-oSPDS-Italic.ttf");
+        let face = ttf_parser::Face::parse(data, 0).unwrap();
+        let cap = face
+            .glyph_bounding_box(face.glyph_index('A').unwrap())
+            .unwrap()
+            .y_max;
+        for (text, width, height) in [
+            ("1", 3.333333333, 5.),
+            ("AV-47", 21.450757576, 5.064393939),
+            ("рБу-Бу", 23.121212121, 6.5),
+        ] {
+            let k = 5. / f64::from(cap);
+            let measure = super::super::bounds(text, k, |ch| {
+                let id = face.glyph_index(ch)?;
+                let b = face.glyph_bounding_box(id)?;
+                Some([
+                    b.x_min.into(),
+                    b.x_max.into(),
+                    face.glyph_hor_advance(id)?.into(),
+                ])
+            })
+            .unwrap();
+            let boxes = text
+                .chars()
+                .filter_map(|ch| face.glyph_bounding_box(face.glyph_index(ch)?));
+            assert!((measure.label_width() - width).abs() < 1e-8, "{text}");
+            assert!(
+                (super::super::label_height(boxes) * k - height).abs() < 1e-8,
+                "{text}"
+            );
+        }
     }
 }

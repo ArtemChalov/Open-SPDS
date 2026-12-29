@@ -1,6 +1,6 @@
 [package]
 name = "spds"
-version = "0.9.3-rc.3"
+version = "0.9.4-rc.3"
 edition = "2021"
 publish = false
 # The complete plugin includes GPL-3.0-only components.

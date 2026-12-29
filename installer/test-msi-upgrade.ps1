@@ -9,12 +9,12 @@ $work = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\SPDS upgrade"
 $root = Join-Path $work 'plugins'
 $editor = Split-Path -Parent $env:SPDS_OCS_EXE
 $dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'
-$old = 'Open-SPDS-0.9.2-rc.3-OpenCADStudio-2026.53-x64.msi'
+$old = 'Open-SPDS-0.9.3-rc.3-OpenCADStudio-2026.53-x64.msi'
 $msi = @(Get-ChildItem "$dist/Open-SPDS-*-x64.msi")
 if ($msi.Count -ne 1) { throw 'Expected one new MSI' }
 [xml]$source = Get-Content "$PSScriptRoot/msi/OpenSPDS.wxs" -Raw
 $current = '{' + $source.Wix.Package.ProductCode + '}'
-$previous = '{25E61F74-D52F-4D24-9C56-5A8E7C509583}'
+$previous = '{8DC1AB0C-9BDC-4BE1-A3BD-63EE45590365}'
 $engine = New-Object -ComObject WindowsInstaller.Installer
 if ($current -eq $previous -or $engine.ProductState($previous) -ne -1 -or $engine.ProductState($current) -ne -1) {
     throw 'Expected two distinct, unregistered product codes'
@@ -30,14 +30,18 @@ function Invoke-MsiTest([string]$step, [string]$options) {
     }
 }
 
-Invoke-WebRequest "https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.9.2-rc.3/$old" -OutFile "$work\$old" -MaximumRetryCount 3
-if ((Get-FileHash "$work\$old").Hash -ne '05589a9a9683b0b18037454b038d86cc2ccf637a8d8a587f6bd0655758dc28f3') {
+Invoke-WebRequest "https://github.com/ArtemChalov/Open-SPDS/releases/download/v0.9.3-rc.3/$old" -OutFile "$work\$old" -MaximumRetryCount 3
+if ((Get-FileHash "$work\$old").Hash -ne '0b5e4350e7e4b723733c0c49ffa5a2cc8f570b160cf44117cb8280616b3f4128') {
     throw 'Unexpected previous MSI digest'
 }
 Invoke-MsiTest 'previous' ('/i "{0}\{1}" OCS_EDITOR_DIR="{2}" OCS_PLUGINS_DIR="{3}"' -f $work, $old, $editor, $root)
 if ($engine.ProductState($previous) -ne 5 -or
-    (Get-Content "$root/local.spds/plugin.toml" -Raw) -notmatch '(?m)^version = "0\.9\.2-rc\.3"') {
+    (Get-Content "$root/local.spds/plugin.toml" -Raw) -notmatch '(?m)^version = "0\.9\.3-rc\.3"') {
     throw 'Previous MSI did not install'
+}
+$fonts = "$env:APPDATA/OpenCADStudio/fonts"
+$previousFonts = foreach ($name in 'OpenSPDSTypeB-Regular.ttf', 'OpenSPDSTypeB-Italic.ttf') {
+    Get-FileHash -LiteralPath "$fonts/$name" -ErrorAction Stop
 }
 $markers = "$root/local.spds/user.txt", "$root/plugin.lock.json"
 Set-Content -LiteralPath $markers -Value 'keep'
@@ -46,7 +50,11 @@ Invoke-MsiTest 'upgrade' ('/i "{0}" OCS_EDITOR_DIR="{1}"' -f $msi[0].FullName, $
 if ($engine.ProductState($previous) -ne -1 -or $engine.ProductState($current) -ne 5) {
     throw 'MSI did not replace the previous product'
 }
-$fonts = "$env:APPDATA/OpenCADStudio/fonts"
+foreach ($font in $previousFonts) {
+    if ((Get-FileHash -LiteralPath $font.Path).Hash -ne $font.Hash) {
+        throw "Changed previous font: $($font.Path)"
+    }
+}
 foreach ($file in Get-ChildItem "$PSScriptRoot/../assets/fonts/GOSTTypeB-oSPDS-*") {
     if ((Get-FileHash "$fonts/$($file.Name)").Hash -ne (Get-FileHash $file).Hash) {
         throw "Unexpected font after upgrade: $file"
@@ -67,4 +75,4 @@ if ($engine.ProductState($current) -ne -1 -or (Test-Path "$root/local.spds/spds.
 foreach ($marker in $markers) {
     if ((Get-Content -LiteralPath $marker) -cne 'keep') { throw "Removed $marker" }
 }
-'MSI upgrade from 0.9.2 RC3, file integrity and uninstall OK'
+'MSI upgrade from 0.9.3 RC3, file integrity and uninstall OK'

@@ -1011,7 +1011,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spds"
-version = "0.9.3-rc.3"
+version = "0.9.4-rc.3"
 dependencies = [
  "fontdb",
  "i_overlay",

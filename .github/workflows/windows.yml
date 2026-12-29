@@ -60,7 +60,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Technical note tests failed' }
           python -X utf8 tests/formats/exchange.py
           if ($LASTEXITCODE) { throw 'Format tests failed' }
-      - name: Upgrade the published 0.9.2 RC3 MSI and verify uninstall
+      - name: Upgrade the published 0.9.3 RC3 MSI and verify uninstall
         shell: pwsh
         env:
           SPDS_RUNNER_ENVIRONMENT: ${{ runner.environment }}
